@@ -39,97 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refresh() {
         mode = ScrollMode.current
         guard let button = statusItem?.button else { return }
-        // A step above the default symbol size and weight, to sit level with the system's own icons.
-        // On a 1x display (one pixel per point) it's drawn at 14.25pt instead, where its strokes fall on
-        // whole pixels and stay sharp; at 14.5 they're about 1.5 pixels wide and look blurry there.
-        func symbol(_ size: CGFloat) -> NSImage? {
-            NSImage(systemSymbolName: mode.symbol, accessibilityDescription: "ScrlFlip")?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size, weight: .medium))
-        }
-        var image = symbol(14.5)
-        let lowRes = symbol(14.25)
-        // The trackpad symbol's drawing isn't centred in its own frame, so it sat left in the menu bar.
-        // Centre what's actually drawn, then nudge it right and a touch down: the hand's round bottom right reads lighter
-        // than the trackpad's sharp top left. The mouse already sits right, so it's centred by its frame
-        // as the button would.
-        if let symbol = image {
-            let slot = statusItem?.length ?? 28
-            image = mode == .trackpad
-                ? Self.opticallyCentred(symbol, lowRes: lowRes, slotWidth: slot, right: 1.5, down: 0.5)
-                : Self.inSlot(symbol, lowRes: lowRes, slotWidth: slot, x: (slot - symbol.size.width) / 2, down: 0)
-        }
-        image?.isTemplate = true
-        button.image = image
+        button.image = MenuBarIcon.image(mode, slotWidth: statusItem?.length ?? 28)
         button.setAccessibilityValue("\(mode.label) scrolling")
         button.toolTip = "Scrolling for \(mode.label.lowercased())"
-    }
-
-    /// The symbol on a canvas exactly as wide as the menu bar slot, its ink centred in it, then moved
-    /// `right` and `down` points. The button centres the canvas vertically, so extra room at the top
-    /// moves the symbol down. A full-width image leaves the button nothing to align, so it can't drift.
-    private static func opticallyCentred(_ symbol: NSImage, lowRes: NSImage?, slotWidth: CGFloat, right: CGFloat,
-                                         down: CGFloat) -> NSImage {
-        let size = symbol.size
-        let scale: CGFloat = 4
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale),
-                                         pixelsHigh: Int(size.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
-                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                         bytesPerRow: 0, bitsPerPixel: 0) else { return symbol }
-        rep.size = size
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        symbol.draw(in: NSRect(origin: .zero, size: size))
-        NSGraphicsContext.restoreGraphicsState()
-        // The leftmost and rightmost columns with any ink in them.
-        var minX = rep.pixelsWide, maxX = -1
-        for x in 0..<rep.pixelsWide {
-            for y in 0..<rep.pixelsHigh where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.1 {
-                minX = min(minX, x); maxX = max(maxX, x); break
-            }
-        }
-        guard maxX >= minX else { return symbol }
-        let inkMid = CGFloat(minX + maxX + 1) / 2 / scale
-        return inSlot(symbol, lowRes: lowRes, slotWidth: slotWidth, x: max(slotWidth, size.width) / 2 - inkMid + right,
-                      down: down)
-    }
-
-    /// The symbol at `x` on a canvas as wide as the menu bar slot, `down` points below centre.
-    /// It's drawn on whole pixels of whichever display draws it: a symbol between two pixels is smeared
-    /// across both, which shows on a 1x display (one pixel per point), where half a point is half a pixel.
-    /// The canvas is a whole, even number of points tall, so the button centres it on whole points too.
-    /// On a 1x display `lowRes`, if given, is drawn instead, centred where `symbol` would be.
-    private static func inSlot(_ symbol: NSImage, lowRes: NSImage? = nil, slotWidth: CGFloat, x: CGFloat,
-                               down: CGFloat) -> NSImage {
-        let size = symbol.size
-        let needed = size.height + 2 * down
-        let canvas = NSSize(width: max(slotWidth, size.width), height: 2 * ceil(needed / 2))
-        let y = (canvas.height - needed) / 2   // the extra room at the top is what moves it down
-        return NSImage(size: canvas, flipped: false) { _ in
-            let ctx = NSGraphicsContext.current?.cgContext
-            let pixelsPerPoint = ctx.map { abs($0.userSpaceToDeviceSpaceTransform.a) } ?? 2
-            var image = symbol
-            var origin = CGPoint(x: x, y: y)
-            if pixelsPerPoint < 1.5, let lowRes {
-                image = lowRes
-                origin.x += (size.width - lowRes.size.width) / 2
-                origin.y += (size.height - lowRes.size.height) / 2
-            }
-            if let ctx {
-                let device = ctx.convertToDeviceSpace(origin)
-                // A nudge down of less than a pixel can't be drawn on a 1x display. There it's rounded down
-                // to a whole pixel, then taken one pixel lower: the symbol's ink sits high in its frame, and
-                // the trackpad's heavy top left needs it a little below centre to look centred.
-                // (Device space may run either way up.)
-                var dy = device.y.rounded()
-                if down > 0, pixelsPerPoint < 1.5 {
-                    let downward = ctx.convertToDeviceSpace(CGPoint(x: origin.x, y: origin.y - 1)).y < device.y
-                    dy = downward ? device.y.rounded(.down) - 1 : device.y.rounded(.up) + 1
-                }
-                origin = ctx.convertToUserSpace(CGPoint(x: device.x.rounded(), y: dy))
-            }
-            image.draw(in: NSRect(origin: origin, size: image.size))
-            return true
-        }
     }
 
     private func setMode(_ new: ScrollMode) {
