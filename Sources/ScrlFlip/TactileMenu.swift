@@ -350,6 +350,15 @@ final class TactileMenu {
     private var orderOutTask: Task<Void, Never>?
     /// Clicks in this window don't close the menu (the menu bar icon opens and closes it itself).
     weak var ignoredWindow: NSWindow?
+    /// Nor do clicks inside this area of the screen: the menu bar icon's frame. On recent macOS the
+    /// icon's clicks can arrive as clicks in another app, so the window alone doesn't catch them.
+    var ignoredFrame: NSRect?
+
+    /// Whether a click should leave the menu open: it's on the menu bar icon, which toggles it itself.
+    private func isOnIcon(_ window: NSWindow?) -> Bool {
+        if let window, window === ignoredWindow { return true }
+        return ignoredFrame?.contains(NSEvent.mouseLocation) ?? false
+    }
 
     var isOpen: Bool { state.shown }
 
@@ -497,7 +506,10 @@ final class TactileMenu {
         let global = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+            MainActor.assumeIsolated {
+                guard let self, !self.isOnIcon(nil) else { return }
+                self.close()
+            }
         }
         monitors = [local, global].compactMap { $0 }
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -559,7 +571,7 @@ final class TactileMenu {
             state.pressedSegment = nil
             return true
         case .leftMouseDown, .rightMouseDown:
-            if event.window !== panel, event.window !== ignoredWindow { close() }
+            if event.window !== panel, !isOnIcon(event.window) { close() }
             return false
         default:
             return false

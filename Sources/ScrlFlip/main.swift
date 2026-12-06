@@ -55,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refresh()
         menu.ignoredWindow = window
         let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        menu.ignoredFrame = frame
         button.highlight(true)
         menu.show(width: 248, at: NSPoint(x: frame.minX, y: frame.minY - 4), on: screen, anchor: .top,
                   entries: { [weak self] in self?.entries() ?? [] },
