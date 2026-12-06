@@ -1,0 +1,13 @@
+# Build output
+.build/
+
+# The local signing certificate and its private key (made by build.sh, one per machine)
+.signing/
+
+# Claude Code's project tooling
+.claude/
+
+# Scratch output of Icon/make-icon.swift palettes
+Icon/palette-options.png
+
+.DS_Store

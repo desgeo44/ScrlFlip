@@ -1,0 +1,74 @@
+<p align="center"><img src="docs/icon.png" width="160" alt="ScrlFlip icon"></p>
+
+<h1 align="center">ScrlFlip</h1>
+
+<p align="center">Flip macOS scrolling between trackpad and mouse from the menu bar.</p>
+
+---
+
+On a trackpad you want natural scrolling, where content follows your fingers. With a mouse wheel most people want it off. macOS has a single setting for both, buried in System Settings. ScrlFlip puts it one click away in the menu bar.
+
+<p align="center">
+  <img src="docs/menu-light.png" width="380" alt="The ScrlFlip menu in light mode">
+  <img src="docs/menu-dark.png" width="380" alt="The ScrlFlip menu in dark mode">
+</p>
+
+- **Trackpad** turns natural scrolling on. **Mouse** turns it off.
+- The change applies immediately, with no logging out, and System Settings shows the same value.
+- The menu bar icon shows the current mode: a hand on a trackpad, or a mouse. It also follows changes you make in System Settings.
+- Starts at login. You can turn that off in the menu.
+- Light and dark mode, with tactile sounds and trackpad haptics. The sounds respect your "Play user interface sound effects" setting, and the animations respect Reduce Motion.
+- Keyboard support: arrow keys, Return, Escape and ⌘Q work while the menu is open.
+
+## Install
+
+ScrlFlip is built from source. You need macOS 13 or later and the Xcode Command Line Tools (`xcode-select --install`).
+
+```bash
+git clone https://github.com/desgeo44/ScrlFlip.git
+cd ScrlFlip
+./build.sh
+```
+
+`build.sh` does the following:
+- compiles the app
+- installs it to `/Applications/ScrlFlip.app`, replacing any copy already there
+- opens it
+
+**Signing:** the first build creates a self-signed certificate on your Mac, in `.signing/`, which is not checked in. Every build is signed with the same identity, so macOS keeps treating it as the same app and its login item keeps working across rebuilds.
+
+**Uninstall:**
+1. Quit ScrlFlip from its menu.
+2. Delete `/Applications/ScrlFlip.app`.
+
+## How it works
+
+macOS stores natural scrolling as `com.apple.swipescrolldirection`. Writing that preference directly only takes effect after you log out. ScrlFlip instead calls the same function System Settings uses, `setSwipeScrollDirection`, from the private `PreferencePanesSupport` framework. That function applies the change live and saves it.
+
+Because the framework is private:
+- ScrlFlip can't be distributed through the Mac App Store.
+- A future macOS could remove the function. If that happens, the menu says so and greys out the switch rather than failing silently.
+
+Like the System Settings switch, the setting covers the trackpad and the mouse together. macOS has no separate setting for each.
+
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `Sources/ScrlFlip/main.swift` | The app: menu bar item, menu contents, launch at login |
+| `Sources/ScrlFlip/ScrollDirection.swift` | Reading and setting natural scrolling |
+| `Sources/ScrlFlip/TactileMenu.swift` | The custom menu: panel, rows, switch, segmented control |
+| `Sources/ScrlFlip/Feel.swift` | Haptics, and the menu sounds, synthesised at runtime |
+| `Icon/make-icon.swift` | Draws the app icon in code and writes `Icon/AppIcon.icns` |
+| `Icon/IconComposer/` | The icon's layers and notes for building a layered macOS 26 icon |
+| `build.sh` | Build, sign, install |
+
+To redraw the icon, delete `Icon/AppIcon.icns` and run `./build.sh`, or run `swift Icon/make-icon.swift`.
+
+## Credits
+
+The menu's look, motion and sounds follow the [Tactile design](https://4hands.dev/tactile-design) system. The colours are based on the Radix sand scale.
+
+## License
+
+[MIT](LICENSE)
