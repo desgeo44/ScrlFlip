@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         statusItem = item
         refresh()
+        IconSwitcher.shared.apply()   // also starts following the system's Light / Dark change
 
         // System Settings doesn't announce its changes, so look again whenever you switch apps
         // (leaving System Settings included) and each time the menu opens.
@@ -159,6 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .divider(),
             .item(TactileMenuItem(title: "Launch at login", toggle: launchesAtLogin,
                                   action: { [weak self] in self?.toggleLaunchAtLogin() })),
+            .item(TactileMenuItem(title: "About ScrlFlip", action: { [weak self] in self?.showAbout() })),
             .divider(),
             .item(TactileMenuItem(title: "Quit ScrlFlip", shortcut: "⌘Q", action: { NSApp.terminate(nil) }))
         ]
@@ -189,6 +191,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // macOS may ask the user to allow it in System Settings first.
         if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     }
+
+    // MARK: About
+
+    private let about = AboutWindowController()
+
+    private func showAbout() { about.show() }
 }
 
 let app = NSApplication.shared

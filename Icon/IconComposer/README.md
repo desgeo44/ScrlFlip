@@ -37,7 +37,7 @@ Icon Composer (Xcode 26 or later, from developer.apple.com) turns these layers i
 | Palette | Top | Bottom |
 |---|---|---|
 | Azure (current) | `#008df2` | `#1861e5` |
-| Night Sky (SpotNotch) | `#0a1450` | `#5c9bf5` |
+| Night Sky | `#0a1450` | `#5c9bf5` |
 | Indigo | `#6f6cff` | `#3b2bc8` |
 | Graphite | `#5d6168` | `#26272c` |
 

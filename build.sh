@@ -16,9 +16,12 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -swift-version 6 -target "$(uname -m)-apple-macos13.0" \
     Sources/ScrlFlip/*.swift -o "$APP/Contents/MacOS/ScrlFlip"
 
-# The app icon is drawn by Icon/make-icon.swift; it's only redrawn when Icon/AppIcon.icns is missing.
+# The app icons are drawn by Icon/make-icon.swift; each is only redrawn when its .icns is missing.
 if [ ! -f Icon/AppIcon.icns ]; then swift Icon/make-icon.swift; fi
+if [ ! -f Icon/AppIcon-Dark.icns ]; then APPEARANCE=dark swift Icon/make-icon.swift; fi
 cp Icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# The dark-mode icon. The app shows it by itself (About ScrlFlip > App icon).
+cp Icon/AppIcon-Dark.icns "$APP/Contents/Resources/AppIcon-Dark.icns"
 
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>

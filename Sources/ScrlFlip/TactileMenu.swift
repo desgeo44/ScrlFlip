@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-// The menu, colours, sounds and haptics are SpotNotch's tactile design, reused as they are.
+// The menu, colours, sounds and haptics follow the Tactile design system.
 
 // MARK: - Tactile menus
 

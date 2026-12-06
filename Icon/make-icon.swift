@@ -1,431 +1,230 @@
 // Draws ScrlFlip's app icon: writes AppIcon.icns next to this script, and a preview to docs/icon.png.
-// Run: swift Icon/make-icon.swift            (build.sh does this when AppIcon.icns is missing)
-//      swift Icon/make-icon.swift layers     the two layers for Icon Composer, in Icon/IconComposer/
-//      swift Icon/make-icon.swift palettes   the other plate colours side by side, in Icon/palette-options.png
+// Run: swift Icon/make-icon.swift                    the light icon (build.sh does this when AppIcon.icns is missing)
+//      APPEARANCE=dark swift Icon/make-icon.swift    the dark icon, AppIcon-Dark.icns and docs/icon-dark.png
 //
-// Minimal, like the app: the menu bar's Trackpad icon (the SF Symbol rectangle.and.hand.point.up.left,
-// outline, at semibold weight) in macOS's own frosted glass, on a blue plate like Weather's.
-// The glass is white and nearly opaque at the top, clearer lower down where the blue tints it, with a
-// fine light rim and a soft blue shadow. The plate is a blue gradient with a glass rim of its own
-// (brightest top left and bottom right) and no shadow outside it, like current macOS icons.
-// Follows the macOS icon grid: a 1024 canvas with an 824-point rounded-square body.
+// A physical object: a glossy, see-through crimson rocker switch, lit from inside, with "I" pressed in.
+// Its black bezel sits in a shallow well in a matte porcelain tile. The lit plastic runs along an LED
+// scale (Pink → Rose → Raspberry → Ruby → Crimson), the darker reds are Crimson made darker in OKLCh,
+// the bezel is machined black and the markings are warm white.
+// The dark icon swaps the porcelain for dark graphite ceramic; the switch is the same in both.
+// Top-down coordinates (y grows downward). Follows the macOS icon grid: 824-point body on a 1024 canvas.
 import AppKit
-import CoreImage
 
 let S: CGFloat = 1024
-let N = Int(S)
-let full = CGRect(x: 0, y: 0, width: S, height: S)
 let body = CGRect(x: 100, y: 100, width: 824, height: 824)
 let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
-let gray = CGColorSpaceCreateDeviceGray()
-let symbolName = "rectangle.and.hand.point.up.left"
+func c(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
+    CGColor(srgbRed: CGFloat((hex >> 16) & 0xff)/255, green: CGFloat((hex >> 8) & 0xff)/255, blue: CGFloat(hex & 0xff)/255, alpha: a) }
+func grad(_ cs: [CGColor], _ l: [CGFloat]) -> CGGradient { CGGradient(colorsSpace: rgb, colors: cs as CFArray, locations: l)! }
+func lin(_ x: CGContext, _ cs: [CGColor], _ l: [CGFloat], _ a: CGPoint, _ b: CGPoint) {
+    x.drawLinearGradient(grad(cs, l), start: a, end: b, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]) }
+func rad(_ x: CGContext, _ cs: [CGColor], _ l: [CGFloat], _ p: CGPoint, _ r: CGFloat, sy: CGFloat = 1) {
+    x.saveGState(); x.translateBy(x: p.x, y: p.y); x.scaleBy(x: 1, y: sy)
+    x.drawRadialGradient(grad(cs, l), startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: r, options: [.drawsAfterEndLocation]); x.restoreGState() }
+func rr(_ r: CGRect, _ rd: CGFloat) -> CGPath { CGPath(roundedRect: r, cornerWidth: rd, cornerHeight: rd, transform: nil) }
+func circle(_ r: CGFloat, _ cx: CGFloat, _ cy: CGFloat) -> CGPath { CGPath(ellipseIn: CGRect(x: cx - r, y: cy - r, width: 2*r, height: 2*r), transform: nil) }
+func clip(_ x: CGContext, _ p: CGPath, _ f: () -> Void) { x.saveGState(); x.addPath(p); x.clip(); f(); x.restoreGState() }
+func fill(_ x: CGContext, _ p: CGPath, _ col: CGColor) { x.addPath(p); x.setFillColor(col); x.fillPath() }
+func innerShadow(_ x: CGContext, _ p: CGPath, dy: CGFloat, blur: CGFloat, _ col: CGColor, dx: CGFloat = 0) {
+    clip(x, p) {
+        let r = CGMutablePath(); r.addRect(p.boundingBoxOfPath.insetBy(dx: -200, dy: -200)); r.addPath(p)
+        x.addPath(r); x.setShadow(offset: CGSize(width: dx, height: dy), blur: blur, color: col)
+        x.setFillColor(c(0)); x.fillPath(using: .evenOdd) } }
+func dropShadow(_ x: CGContext, _ p: CGPath, dy: CGFloat, blur: CGFloat, _ col: CGColor) {
+    x.saveGState(); x.setShadow(offset: CGSize(width: 0, height: dy), blur: blur, color: col); fill(x, p, c(0x101012)); x.restoreGState() }
+func grain(_ x: CGContext, _ alpha: CGFloat, seed: UInt64, in r: CGRect = body, count: Int = 60000) {
+    var s = seed
+    func rnd() -> CGFloat { s = s &* 6364136223846793005 &+ 1442695040888963407; return CGFloat(s >> 33) / CGFloat(1 << 31) }
+    for _ in 0..<count {
+        let px = r.minX + rnd() * r.width, py = r.minY + rnd() * r.height
+        x.setFillColor(rnd() > 0.5 ? c(0xffffff, alpha) : c(0x000000, alpha * 0.8))
+        x.fill(CGRect(x: px, y: py, width: 1.6, height: 1.6)) } }
+/// The LED scale: Pink to Crimson, blended through OKLCh.
+func oklch(_ hex: UInt32) -> (Double, Double, Double) {
+    func lin(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+    let r = lin(Double((hex >> 16) & 0xff) / 255), g = lin(Double((hex >> 8) & 0xff) / 255), b = lin(Double(hex & 0xff) / 255)
+    let l = cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b), m = cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b), s = cbrt(0.0883024619*r + 0.2817188376*g + 0.6299787005*b)
+    let L = 0.2104542553*l + 0.7936177850*m - 0.0040720468*s, A = 1.9779984951*l - 2.4285922050*m + 0.4505937099*s, B = 0.0259040371*l + 0.7827717662*m - 0.8086757660*s
+    return (L, hypot(A, B), atan2(B, A)) }
+func fromOklch(_ L: Double, _ C: Double, _ h: Double) -> CGColor {
+    let A = C * cos(h), B = C * sin(h)
+    let l = pow(L + 0.3963377774*A + 0.2158037573*B, 3), m = pow(L - 0.1055613458*A - 0.0638541728*B, 3), s = pow(L - 0.0894841775*A - 1.2914855480*B, 3)
+    func gam(_ v: Double) -> CGFloat { let x = max(0, min(1, v)); return CGFloat(x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1 / 2.4) - 0.055) }
+    return CGColor(srgbRed: gam(4.0767416621*l - 3.3077115913*m + 0.2309699292*s), green: gam(-1.2684380046*l + 2.6097574011*m - 0.3413193965*s), blue: gam(-0.0041960863*l - 0.7034186147*m + 1.7076147010*s), alpha: 1) }
+func ledColor(_ t: CGFloat) -> CGColor {
+    let p = oklch(0xec4899), q = oklch(0xdc143c), f = Double(max(0, min(1, t)))
+    var dh = q.2 - p.2; if dh > .pi { dh -= 2 * .pi } else if dh < -.pi { dh += 2 * .pi }
+    return fromOklch(p.0 + (q.0 - p.0) * f, p.1 + (q.1 - p.1) * f, p.2 + dh * f) }
 
-func color(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
-    CGColor(srgbRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
-            blue: CGFloat(hex & 0xff) / 255, alpha: a)
-}
-func linear(_ ctx: CGContext, _ colors: [CGColor], _ locations: [CGFloat], from: CGPoint, to: CGPoint) {
-    let g = CGGradient(colorsSpace: rgb, colors: colors as CFArray, locations: locations)!
-    ctx.drawLinearGradient(g, start: from, end: to, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-}
-func radial(_ ctx: CGContext, _ colors: [CGColor], _ locations: [CGFloat], center: CGPoint, radius: CGFloat,
-            scaleY: CGFloat = 1) {
-    let g = CGGradient(colorsSpace: rgb, colors: colors as CFArray, locations: locations)!
-    ctx.saveGState()
-    ctx.translateBy(x: center.x, y: center.y); ctx.scaleBy(x: 1, y: scaleY)
-    ctx.drawRadialGradient(g, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: radius, options: [])
-    ctx.restoreGState()
-}
-
-/// The macOS icon shape: straight sides with large, softly rounded corners.
-func squircle(_ r: CGRect) -> CGPath {
-    CGPath(roundedRect: r, cornerWidth: 222, cornerHeight: 222, transform: nil)
-}
-
-// MARK: Masks (white = inside), all in the canvas's own bottom-up coordinates.
-
-func mask(_ draw: (CGContext) -> Void) -> CGImage {
-    let ctx = CGContext(data: nil, width: N, height: N, bitsPerComponent: 8, bytesPerRow: 0, space: gray,
-                        bitmapInfo: CGImageAlphaInfo.none.rawValue)!
-    ctx.setFillColor(gray: 0, alpha: 1); ctx.fill(full)
-    draw(ctx)
-    return ctx.makeImage()!
-}
-func inverted(_ m: CGImage) -> CGImage {
-    mask { ctx in
-        ctx.setFillColor(gray: 1, alpha: 1); ctx.fill(full)
-        ctx.setBlendMode(.difference); ctx.draw(m, in: full)
-    }
-}
-/// One layer of the symbol (0 = hand, 1 = trackpad), drawn white into `rect`.
-func symbolLayer(_ layer: Int, in rect: CGRect) -> CGImage {
-    // Symbols draw reliably only in colour: draw white on clear, then lay that on the black mask.
-    let colorCtx = CGContext(data: nil, width: N, height: N, bitsPerComponent: 8, bytesPerRow: 0, space: rgb,
-                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    let colors: [NSColor] = layer == 0 ? [.white, .clear] : [.clear, .white]
-    let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)!
-        .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: colors))!
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(cgContext: colorCtx, flipped: false)
-    image.draw(in: rect)
-    NSGraphicsContext.restoreGraphicsState()
-    let drawn = colorCtx.makeImage()!
-    return mask { $0.draw(drawn, in: full) }
-}
-/// The bounding box of a mask's white pixels.
-func bounds(_ m: CGImage) -> CGRect {
-    let data = m.dataProvider!.data! as Data
-    let row = m.bytesPerRow
-    var minX = N, minY = N, maxX = -1, maxY = -1
-    data.withUnsafeBytes { (p: UnsafeRawBufferPointer) in
-        for y in 0..<N { for x in 0..<N where p[y * row + x] > 127 {
-            minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
-        } }
-    }
-    // Image rows run top-down; the canvas is bottom-up.
-    return CGRect(x: minX, y: N - 1 - maxY, width: maxX - minX + 1, height: maxY - minY + 1)
-}
-
-// MARK: Glass effects, each confined to a mask.
-
-/// The shape's shadow on whatever lies beneath, kept outside the shape so translucent glass stays clean.
-func dropShadow(_ ctx: CGContext, _ m: CGImage, _ inv: CGImage, offset: CGFloat, blur: CGFloat, _ c: CGColor) {
-    ctx.saveGState()
-    ctx.clip(to: full, mask: inv)
-    ctx.setShadow(offset: CGSize(width: 0, height: -offset), blur: blur, color: c)
-    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-    ctx.clip(to: full, mask: m); ctx.setFillColor(c); ctx.fill(full)
-    ctx.endTransparencyLayer()
-    ctx.restoreGState()
-}
-/// Light or shade falling inside the shape from its edge. Positive dy = from the top edge, downward;
-/// positive dx = from the left edge, rightward.
-func innerEdge(_ ctx: CGContext, _ m: CGImage, _ inv: CGImage, dx: CGFloat = 0, dy: CGFloat, blur: CGFloat, _ c: CGColor) {
-    ctx.saveGState()
-    ctx.clip(to: full, mask: m)
-    ctx.setShadow(offset: CGSize(width: dx, height: -dy), blur: blur, color: c)
-    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-    ctx.clip(to: full, mask: inv); ctx.setFillColor(c); ctx.fill(full)
-    ctx.endTransparencyLayer()
-    ctx.restoreGState()
-}
-func inside(_ ctx: CGContext, _ m: CGImage, _ draw: () -> Void) {
-    ctx.saveGState(); ctx.clip(to: full, mask: m); draw(); ctx.restoreGState()
-}
-/// What is under the shape, blurred: frosted glass.
-func frost(_ ctx: CGContext, _ m: CGImage, sigma: Double) {
-    let behind = CIImage(cgImage: ctx.makeImage()!)
-    let blurred = behind.clampedToExtent().applyingGaussianBlur(sigma: sigma).cropped(to: full)
-    let image = CIContext().createCGImage(blurred, from: full)!
-    inside(ctx, m) { ctx.draw(image, in: full) }
-}
+// MARK: Shared parts
+/// APPEARANCE=dark draws the dark-mode variant: graphite ceramic instead of porcelain.
+let dark = ProcessInfo.processInfo.environment["APPEARANCE"] == "dark"
+func th(_ light: CGColor, _ darkColor: CGColor) -> CGColor { dark ? darkColor : light }
 
 
-/// A mask's raw pixels (top-down rows), for measuring.
-func pixels(_ m: CGImage) -> (bytes: [UInt8], row: Int) {
-    let data = m.dataProvider!.data! as Data
-    return ([UInt8](data), m.bytesPerRow)
-}
+func newCanvas() -> CGContext {
+    let x = CGContext(data: nil, width: Int(S), height: Int(S), bitsPerComponent: 8, bytesPerRow: 0, space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    x.translateBy(x: 0, y: S); x.scaleBy(x: 1, y: -1)
+    return x }
+let tile = rr(body, 185)
+/// The tile: matte porcelain (or graphite ceramic in dark), grained, lit from above.
+func porcelain(_ x: CGContext) {
+    x.saveGState(); x.setShadow(offset: CGSize(width: 0, height: 12), blur: 26, color: c(0, 0.32))
+    fill(x, tile, th(c(0xefede8), c(0x1f1f22))); x.restoreGState()
+    clip(x, tile) {
+        lin(x, dark ? [c(0x2e2e33), c(0x202023), c(0x161618)] : [c(0xfdfcfa), c(0xf2f0eb), c(0xe3e0d8)], [0, 0.55, 1], CGPoint(x: 0, y: body.minY), CGPoint(x: 0, y: body.maxY))
+        rad(x, [c(0xffffff, dark ? 0.07 : 0.6), c(0xffffff, 0)], [0, 1], CGPoint(x: 512, y: body.minY + 120), 520, sy: 0.6)
+        grain(x, dark ? 0.03 : 0.035, seed: 7) } }
+func tileEdge(_ x: CGContext) {
+    x.saveGState(); x.addPath(rr(body.insetBy(dx: 1.5, dy: 1.5), 183.5)); x.setLineWidth(3); x.setStrokeColor(c(0, dark ? 0.5 : 0.1)); x.strokePath(); x.restoreGState()
+    x.saveGState(); x.addPath(rr(body.insetBy(dx: 4.5, dy: 4.5), 180.5)); x.setLineWidth(3); x.replacePathWithStrokedPath(); x.clip()
+    lin(x, [c(0xffffff, dark ? 0.22 : 0.95), c(0xffffff, 0)], [0, 1], CGPoint(x: 0, y: body.minY), CGPoint(x: 0, y: body.minY + 180)); x.restoreGState() }
+/// A shallow recess cut into the tile.
+func well(_ x: CGContext, _ p: CGPath, depth: CGFloat = 1) {
+    let b = p.boundingBoxOfPath
+    clip(x, p) { lin(x, dark ? [c(0x121214), c(0x1b1b1e)] : [c(0xd8d4cb), c(0xe9e6df)], [0, 1], CGPoint(x: 0, y: b.minY), CGPoint(x: 0, y: b.maxY)) }
+    innerShadow(x, p, dy: 8 * depth, blur: 14 * depth, th(c(0x2a2216, 0.38), c(0, 0.75)))
+    x.saveGState(); x.translateBy(x: 0, y: 1.5); x.addPath(p); x.setLineWidth(2); x.setStrokeColor(c(0xffffff, dark ? 0.09 : 0.7)); x.strokePath(); x.restoreGState() }
 
-/// The filled silhouette of an outline shape: everything the outside can't reach.
-func silhouette(_ m: CGImage) -> CGImage {
-    let (p, row) = pixels(m)
-    var outside = [Bool](repeating: false, count: N * N)
-    var stack = [0]
-    outside[0] = true
-    while let i = stack.popLast() {
-        let x = i % N, y = i / N
-        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let nx = x + dx, ny = y + dy
-            guard nx >= 0, ny >= 0, nx < N, ny < N else { continue }
-            let j = ny * N + nx
-            if !outside[j] && p[ny * row + nx] < 128 { outside[j] = true; stack.append(j) }
-        }
-    }
-    var out = [UInt8](repeating: 0, count: N * N)
-    for i in 0..<(N * N) where !outside[i] { out[i] = 255 }
-    let provider = CGDataProvider(data: Data(out) as CFData)!
-    return CGImage(width: N, height: N, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: N, space: gray,
-                   bitmapInfo: CGBitmapInfo(rawValue: 0), provider: provider, decode: nil, shouldInterpolate: false,
-                   intent: .defaultIntent)!
-}
+func ring(_ x: CGContext, _ p: CGPath, width: CGFloat, _ f: () -> Void) {
+    x.saveGState(); x.addPath(p); x.setLineWidth(width); x.replacePathWithStrokedPath(); x.clip(); f(); x.restoreGState() }
 
-/// The symbol's trackpad, closed into a whole ring: same bounds and stroke width, and the corner
-/// radius that best fits the symbol's own top-left corner.
-/// The inner corner's radius, as a share of the outer one.
-let innerCornerRatio: CGFloat = 0.62
-func wholeTrackpad(_ m: CGImage) -> (ring: CGPath, width: CGFloat) {
-    let box = bounds(m)
-    let (p, row) = pixels(m)
-    // Stroke width: across the left side, halfway down.
-    let midRow = N - 1 - Int(box.midY)
-    var w = 0
-    while p[midRow * row + Int(box.minX) + w] > 127 { w += 1 }
-    let width = CGFloat(w)
-    // Corner: try radii and keep the one whose ring matches the symbol best in the top-left corner.
-    let probe = 140
-    var best = (r: CGFloat(0), miss: Int.max)
-    for r in stride(from: width, through: 120, by: 1) {
-        let ring = CGPath(roundedRect: box.insetBy(dx: width / 2, dy: width / 2), cornerWidth: r - width / 2,
-                          cornerHeight: r - width / 2, transform: nil)
-        let test = mask { $0.addPath(ring); $0.setLineWidth(width); $0.setStrokeColor(gray: 1, alpha: 1); $0.strokePath() }
-        let (q, qrow) = pixels(test)
-        var miss = 0
-        let top = N - 1 - Int(box.maxY)
-        for y in top..<(top + probe) { for x in Int(box.minX)..<(Int(box.minX) + probe) {
-            if (p[y * row + x] > 127) != (q[y * qrow + x] > 127) { miss += 1 }
-        } }
-        if miss < best.miss { best = (r, miss) }
-    }
-    // Filled between two rounded rectangles rather than stroked: a stroke's inner corner is the outer
-    // radius minus the stroke width, which at this weight is pinched and much tighter than the outside.
-    // A rounder inner corner keeps the stroke's weight even round the bend.
-    let inner = (best.r * innerCornerRatio).rounded()
-    let ring = CGMutablePath()
-    ring.addPath(CGPath(roundedRect: box, cornerWidth: best.r, cornerHeight: best.r, transform: nil))
-    ring.addPath(CGPath(roundedRect: box.insetBy(dx: width, dy: width), cornerWidth: inner, cornerHeight: inner, transform: nil))
-    print("trackpad ring: stroke \(width), corner radius \(best.r) outside, \(inner) inside")
-    return (ring, width)
-}
+/// Crimson, darkened in OKLCh: k scales its lightness, keeping its hue.
+func crimson(_ k: Double, _ a: CGFloat = 1) -> CGColor {
+    let q = oklch(0xdc143c); return fromOklch(q.0 * k, q.1 * min(1, 0.55 + 0.45 * k), q.2).copy(alpha: a)! }
+func led(_ t: CGFloat, _ a: CGFloat) -> CGColor { ledColor(t).copy(alpha: a)! }
+func prisms(_ x: CGContext, _ r: CGRect, cell: CGFloat, sy: CGFloat = 1, alpha: CGFloat) {
+    let ch = cell * sy
+    var y = r.minY - ch
+    while y < r.maxY + ch {
+        var xx = r.minX - cell
+        while xx < r.maxX + cell {
+            let tl = CGPoint(x: xx, y: y), tr = CGPoint(x: xx + cell, y: y)
+            let bl = CGPoint(x: xx, y: y + ch), br = CGPoint(x: xx + cell, y: y + ch)
+            let m = CGPoint(x: xx + cell / 2, y: y + ch / 2)
+            for (a, b, col) in [(tl, tr, c(0xffffff, alpha)), (bl, br, crimson(0.3, alpha * 1.1)),
+                                (tl, bl, c(0xffffff, alpha * 0.45)), (tr, br, crimson(0.3, alpha * 0.5))] {
+                x.move(to: a); x.addLine(to: b); x.addLine(to: m); x.closePath(); x.setFillColor(col); x.fillPath() }
+            xx += cell }
+        y += ch } }
 
-// MARK: The symbol
+// MARK: The icon
 
-/// The symbol at semibold weight: strokes wide enough to read as glass, close to the App Store's weight.
-/// Its two layers, the hand (first) and the trackpad (second), can be drawn on their own.
-func symbol(_ colors: [NSColor]) -> NSImage {
-    NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)!
-        .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 100, weight: .semibold)
-            .applying(NSImage.SymbolConfiguration(paletteColors: colors)))!
-}
-let symbolImage = symbol([.white, .white])
-enum Part { case all, hand, trackpad }
+func render() -> CGImage {
+    let x = newCanvas(); porcelain(x)
+    let col = ledColor(1)
+    let b = CGRect(x: 512 - 214, y: 512 - 262, width: 428, height: 524)     // the black bezel
+    let bezel = rr(b, 44)
+    // The well: a shallow recess in the porcelain that the bezel sits in.
+    well(x, rr(b.insetBy(dx: -28, dy: -28), 72))
+    clip(x, tile) {
+        // The rocker's light spills onto the porcelain around the bezel.
+        x.saveGState(); x.setShadow(offset: CGSize(width: 0, height: 10), blur: 90, color: col.copy(alpha: 0.18)!); fill(x, bezel, c(0x101012)); x.restoreGState()
+        // Strong shadows.
+        // The bezel's shadows: a long soft one below and a tight contact shadow.
+        x.saveGState(); x.setShadow(offset: CGSize(width: 0, height: 26), blur: 34, color: th(c(0x1a1208, 0.5), c(0, 0.75))); fill(x, bezel, c(0x101012)); x.restoreGState()
+        x.saveGState(); x.setShadow(offset: CGSize(width: 0, height: 4), blur: 5, color: c(0, 0.6)); fill(x, bezel, c(0x101012)); x.restoreGState() }
+    // The bezel: matte black, lit from above, with a fine bevel.
+    clip(x, bezel) {
+        lin(x, [c(0x3a3a40), c(0x18181b), c(0x0a0a0b)], [0, 0.5, 1], CGPoint(x: 0, y: b.minY), CGPoint(x: 0, y: b.maxY))
+        grain(x, 0.03, seed: 37, in: b, count: 9000)
+        lin(x, [c(0, 0.4), c(0, 0), c(0, 0), c(0, 0.5)], [0, 0.08, 0.9, 1], CGPoint(x: b.minX, y: 0), CGPoint(x: b.maxX, y: 0)) }
+    ring(x, rr(b.insetBy(dx: 1.5, dy: 1.5), 42.5), width: 3) {
+        lin(x, [c(0xffffff, 0.55), c(0xffffff, 0), c(0xffffff, 0)], [0, 0.4, 1], CGPoint(x: 0, y: b.minY), CGPoint(x: 0, y: b.maxY)) }
+    // The opening.
+    let o = b.insetBy(dx: 30, dy: 30)
+    let opening = rr(o, 20)
+    fill(x, opening, c(0x0a0a0b))
+    // Clip notches in the bezel, top and bottom, like a panel-mount switch.
+    for (nx, ny) in [(b.minX + 96, b.minY), (b.maxX - 96, b.minY), (b.minX + 96, b.maxY), (b.maxX - 96, b.maxY)] {
+        let notch = rr(CGRect(x: nx - 26, y: ny - (ny == b.minY ? 4 : 10), width: 52, height: 14), 4)
+        clip(x, bezel) { fill(x, notch, c(0x0a0a0b)); innerShadow(x, notch, dy: 2, blur: 2, c(0, 0.8)) } }
+    // The bezel's inner lip: dark at the top, catching the rocker's red light toward the bottom.
+    ring(x, rr(o.insetBy(dx: -3, dy: -3), 23), width: 6) {
+        lin(x, [c(0x000000, 0.7), crimson(0.3, 0.6), col.copy(alpha: 0.65)!], [0, 0.4, 1], CGPoint(x: 0, y: o.minY), CGPoint(x: 0, y: o.maxY)) }
 
-/// The symbol, or one of its two layers, white.
-func symbolMask(in rect: CGRect, _ part: Part = .all) -> CGImage {
-    let colorCtx = CGContext(data: nil, width: N, height: N, bitsPerComponent: 8, bytesPerRow: 0, space: rgb,
-                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    let image = switch part {
-    case .all: symbolImage
-    case .hand: symbol([.white, .clear])
-    case .trackpad: symbol([.clear, .white])
-    }
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(cgContext: colorCtx, flipped: false)
-    image.draw(in: rect)
-    NSGraphicsContext.restoreGraphicsState()
-    let drawn = colorCtx.makeImage()!
-    return mask { $0.draw(drawn, in: full) }
-}
+    // The rocker: two faces meeting at a ridge. "I" (top) is pressed in, so its face is short and
+    // tilts back into the bezel; the "O" face stands proud toward us.
+    let r = o.insetBy(dx: 8, dy: 8)
+    let rk = rr(r, 14)
+    let ridge = r.minY + r.height * 0.36
+    let top = CGRect(x: r.minX, y: r.minY, width: r.width, height: ridge - r.minY)
+    let low = CGRect(x: r.minX, y: ridge, width: r.width, height: r.maxY - ridge)
+    // Light through the plastic, onto the bezel's opening.
+    x.saveGState(); x.setShadow(offset: .zero, blur: 30, color: col.copy(alpha: 0.7)!); fill(x, rk, col); x.restoreGState()
+    clip(x, rk) {
+        // Pressed face: deeper red, darkest at the top where it goes down under the bezel.
+        lin(x, [crimson(0.32), crimson(0.55), crimson(0.8), crimson(0.95)], [0, 0.28, 0.72, 1], CGPoint(x: 0, y: r.minY), CGPoint(x: 0, y: ridge))
+        // Raised face: lit from inside, brightest around the middle where the lamp is.
+        x.saveGState(); x.clip(to: low)
+        lin(x, [ledColor(0.75), col, crimson(0.85), crimson(0.72)], [0, 0.18, 0.72, 1], CGPoint(x: 0, y: ridge), CGPoint(x: 0, y: r.maxY))
+        rad(x, [led(0, 0.75), led(0.25, 0.5), led(0.5, 0.2), led(0.75, 0)], [0, 0.3, 0.65, 1],
+            CGPoint(x: r.midX, y: low.minY + low.height * 0.56), r.width * 0.52, sy: 1.1)
+        // Light pools along the bottom edge inside the plastic, as it does in a thick clear moulding.
+        lin(x, [led(0.25, 0), led(0.25, 0.45)], [0, 1], CGPoint(x: 0, y: r.maxY - 40), CGPoint(x: 0, y: r.maxY - 6))
+        x.restoreGState()
+        // See-through: the walls of the housing inside, as soft darker shapes behind the plastic.
+        x.saveGState(); x.clip(to: low)
+        for (wx, w) in [(r.minX + 30, CGFloat(26)), (r.maxX - 56, CGFloat(26))] {
+            lin(x, [crimson(0.4, 0), crimson(0.4, 0.22), crimson(0.4, 0)], [0, 0.5, 1], CGPoint(x: wx, y: 0), CGPoint(x: wx + w, y: 0)) }
+        x.restoreGState()
+        // The moulded prism texture, soft: square on the raised face, foreshortened on the pressed one.
+        x.saveGState(); x.clip(to: low); prisms(x, low, cell: 15, alpha: 0.085); x.restoreGState()
+        x.saveGState(); x.clip(to: top); prisms(x, top, cell: 15, sy: 0.7, alpha: 0.075); x.restoreGState()
+        // The sides curve away, deeper red.
+        lin(x, [crimson(0.4, 0.6), crimson(0.4, 0), crimson(0.4, 0), crimson(0.4, 0.65)], [0, 0.09, 0.91, 1], CGPoint(x: r.minX, y: 0), CGPoint(x: r.maxX, y: 0))
+        // The ridge: the pressed face's lower edge, a dark step, then the crest of the raised face
+        // catching a bright reflection.
+        lin(x, [c(0, 0), c(0, 0.35), c(0xffffff, 0.95), c(0xffffff, 0.3), c(0xffffff, 0)], [0, 0.3, 0.45, 0.65, 1],
+            CGPoint(x: 0, y: ridge - 10), CGPoint(x: 0, y: ridge + 18))
+        // Gloss on the raised face: a broad soft sheen below the crest...
+        x.saveGState(); x.clip(to: CGRect(x: r.minX, y: ridge + 16, width: r.width, height: r.height))
+        lin(x, [c(0xffffff, 0.3), c(0xffffff, 0.07), c(0xffffff, 0)], [0, 0.45, 1], CGPoint(x: 0, y: ridge + 16), CGPoint(x: 0, y: ridge + 150))
+        x.restoreGState()
+        // ...and a soft reflection of the light on the pressed face.
+        x.saveGState(); x.clip(to: top)
+        rad(x, [c(0xffffff, 0.26), c(0xffffff, 0.1), c(0xffffff, 0)], [0, 0.55, 1],
+            CGPoint(x: r.midX, y: r.minY + top.height * 0.3), r.width * 0.46, sy: 0.32)
+        x.restoreGState()
+        // The pressed face sits down in the bezel: a deep shadow from the bezel's top lip.
+        innerShadow(x, rk, dy: 18, blur: 20, c(0, 0.75)) }
+    // A clear-coat rim all round, brighter where the raised face meets the light.
+    ring(x, rr(r.insetBy(dx: 1, dy: 1), 13), width: 2) {
+        lin(x, [c(0xffffff, 0.15), c(0xffffff, 0.15), led(0, 0.6), c(0xffffff, 0.3)], [0, 0.34, 0.45, 1], CGPoint(x: 0, y: r.minY), CGPoint(x: 0, y: r.maxY)) }
 
-// MARK: Palettes
+    // The markings, lit from behind: "I" on the pressed face, "O" on the raised one.
+    func glowFill(_ p: CGPath, evenOdd: Bool = false, dim: CGFloat = 1) {
+        x.saveGState(); x.setShadow(offset: .zero, blur: 18, color: led(0, 0.95 * dim))
+        x.addPath(p); x.setFillColor(c(0xf6f4ef, dim)); evenOdd ? x.fillPath(using: .evenOdd) : x.fillPath(); x.restoreGState() }
+    let iH = top.height - 74
+    glowFill(rr(CGRect(x: r.midX - 9, y: r.minY + 40, width: 18, height: iH), 9), dim: 0.92)
+    let oc = CGPoint(x: r.midX, y: low.minY + low.height * 0.55)
+    let oRing = CGMutablePath(); oRing.addPath(circle(50, oc.x, oc.y)); oRing.addPath(circle(33, oc.x, oc.y))
+    glowFill(oRing, evenOdd: true)
+    tileEdge(x); return x.makeImage()! }
 
-/// The plate's colours and the blue (or grey) the glass picks up from it.
-struct Palette {
-    let name: String
-    let plate: [UInt32]        // top to bottom
-    let stops: [CGFloat]
-    let glass: [UInt32]        // the frosted white, top to bottom: tinted by the plate lower down
-    let shadow: UInt32         // the glass's drop shadow
-    let deepShadow: UInt32
-    let tint: UInt32           // the coloured edge under the glass
-    let cast: UInt32           // the hand's shadow on the trackpad
-}
-let palettes: [Palette] = [
-    // The App Store's own blue: bright azure to a deeper blue.
-    Palette(name: "Azure", plate: [0x008df2, 0x0081ef, 0x0a6fea, 0x1861e5], stops: [0, 0.35, 0.72, 1],
-            glass: [0xffffff, 0xf7fbff, 0xe6f1fd, 0xd2e6fb], shadow: 0x0a3a9e, deepShadow: 0x08308a,
-            tint: 0x1f7aea, cast: 0x1a4cb4),
-    // SpotNotch's glowing pane: deep navy at the top lit to sky blue at the bottom.
-    Palette(name: "Night Sky", plate: [0x0a1450, 0x16309a, 0x2f63e0, 0x5c9bf5, 0x8cc4ff], stops: [0, 0.24, 0.55, 0.82, 1],
-            glass: [0xffffff, 0xf4f8ff, 0xe2edff, 0xd0e4ff], shadow: 0x050c3a, deepShadow: 0x050a30,
-            tint: 0x2f63e0, cast: 0x0e2276),
-    // Indigo to violet, away from the usual system blue.
-    Palette(name: "Indigo", plate: [0x6f6cff, 0x5a55f2, 0x4a3fe0, 0x3b2bc8], stops: [0, 0.35, 0.72, 1],
-            glass: [0xffffff, 0xf9f8ff, 0xebe9ff, 0xdcd8fd], shadow: 0x251a8c, deepShadow: 0x1d1478,
-            tint: 0x5a4cf0, cast: 0x2e22a8),
-    // Graphite, like Terminal or Activity Monitor: quiet, and the glass does the work.
-    Palette(name: "Graphite", plate: [0x5d6168, 0x494c53, 0x36383e, 0x26272c], stops: [0, 0.35, 0.72, 1],
-            glass: [0xffffff, 0xf8f9fa, 0xebedf0, 0xdcdfe4], shadow: 0x000000, deepShadow: 0x000000,
-            tint: 0x6a7080, cast: 0x0c0d10),
-]
-/// The palette the app icon uses.
-let chosen = palettes[1]
-
-// MARK: Drawing
-
-/// The two layers, as masks on the canvas: the hand in front, and the trackpad behind it, closed into
-/// a whole ring that runs on under the hand (so the hand can cast its shadow onto it).
-struct Layers { let hand: CGImage; let trackpad: CGImage; let box: CGRect }
-
-/// `width` is the symbol's width; `optical` nudges it off the canvas's centre (bottom-up: negative y
-/// is down). The sharp trackpad corner at the top left reads heavier than the hand's round bottom
-/// right, so the box's centre isn't the visual centre.
-func layers(width: CGFloat, optical: CGPoint) -> Layers {
-    let image = symbolImage
-    var place = CGRect(origin: .zero, size: CGSize(width: width, height: width * image.size.height / image.size.width))
-    let trial = bounds(symbolMask(in: place))
-    place.origin = CGPoint(x: (S / 2 - trial.midX + optical.x).rounded(), y: (S / 2 - trial.midY + optical.y).rounded())
-    let box = bounds(symbolMask(in: place))
-    let hand = symbolMask(in: place, .hand)
-    let fitted = wholeTrackpad(symbolMask(in: place, .trackpad))
-    let palm = silhouette(hand)
-    let ringMask = mask { $0.addPath(fitted.ring); $0.setFillColor(gray: 1, alpha: 1); $0.fillPath(using: .evenOdd) }
-    let trackpad = mask { ctx in
-        ctx.draw(ringMask, in: full)
-        ctx.setBlendMode(.multiply); ctx.draw(inverted(palm), in: full)   // tucked under the hand
-    }
-    return Layers(hand: hand, trackpad: trackpad, box: box)
-}
-
-// On the plate: about two thirds of it, like other apps' symbols.
-let plateWidth: CGFloat = 630
-let plateOptical = CGPoint(x: 21, y: -27)
-
-func render(_ p: Palette, _ l: Layers) -> CGImage {
-    let hand = l.hand, handInv = inverted(hand)
-    let trackpad = l.trackpad, trackpadInv = inverted(trackpad)
-    let box = l.box
-
-    let ctx = CGContext(data: nil, width: N, height: N, bitsPerComponent: 8, bytesPerRow: 0, space: rgb,
-                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    let plate = squircle(body)
-
-    // 1. The plate's gradient, with a faint sheen at the top left.
-    ctx.saveGState()
-    ctx.addPath(plate); ctx.clip()
-    linear(ctx, p.plate.map { color($0) }, p.stops, from: CGPoint(x: 0, y: body.maxY), to: CGPoint(x: 0, y: body.minY))
-    radial(ctx, [color(0xffffff, 0.06), color(0xffffff, 0)], [0, 1],
-           center: CGPoint(x: body.minX + 220, y: body.maxY - 150), radius: 560, scaleY: 0.75)
-    ctx.restoreGState()
-    // The plate's glass rim: a fine bright line just inside the edge, strongest top left and bottom right.
-    ctx.saveGState()
-    ctx.addPath(plate.copy(strokingWithWidth: 6, lineCap: .round, lineJoin: .round, miterLimit: 10)); ctx.clip()
-    ctx.addPath(plate); ctx.clip()   // the inner half of the stroke only
-    linear(ctx, [color(0xffffff, 0.75), color(0xffffff, 0.18), color(0xffffff, 0.05), color(0xffffff, 0.15),
-                 color(0xffffff, 0.4)], [0, 0.25, 0.5, 0.75, 1],
-           from: CGPoint(x: body.minX, y: body.maxY), to: CGPoint(x: body.maxX, y: body.minY))
-    ctx.restoreGState()
-
-    /// One layer of frosted glass: soft shadow, the blurred plate behind, white laid over it (nearly
-    /// opaque at the top, clearer toward the bottom), and lit edges.
-    func glass(_ m: CGImage, _ inv: CGImage) {
-        dropShadow(ctx, m, inv, offset: 6, blur: 10, color(p.shadow, 0.38))
-        dropShadow(ctx, m, inv, offset: 20, blur: 36, color(p.deepShadow, 0.34))
-        frost(ctx, m, sigma: 12)
-        inside(ctx, m) {
-            linear(ctx, [color(p.glass[0], 0.96), color(p.glass[1], 0.93), color(p.glass[2], 0.89), color(p.glass[3], 0.85)],
-                   [0, 0.35, 0.75, 1], from: CGPoint(x: 0, y: box.maxY), to: CGPoint(x: 0, y: box.minY))
-        }
-        // Thickness: the glass bends the plate's colour in along every edge, a soft tinted band just
-        // inside the rim, so the edge reads as a rounded slab rather than a flat cut-out.
-        innerEdge(ctx, m, inv, dy: 0, blur: 7, color(p.tint, 0.5))
-        innerEdge(ctx, m, inv, dy: -3, blur: 6, color(p.tint, 0.22))     // a little more underneath
-        // Specular: the light comes from the top left, so the edges facing it catch a crisp bright line
-        // with a softer glow behind it; the opposite edges catch a fainter line where it passes through.
-        innerEdge(ctx, m, inv, dx: 7, dy: 7, blur: 10, color(0xffffff, 0.75))
-        innerEdge(ctx, m, inv, dx: 2.5, dy: 2.5, blur: 1.5, color(0xffffff, 1))
-        innerEdge(ctx, m, inv, dx: -2, dy: -2, blur: 1.5, color(0xffffff, 0.8))
-        innerEdge(ctx, m, inv, dy: 0, blur: 1, color(0xffffff, 0.55))    // fine rim all round
-        // Reflection: a glossy sheen sweeping down from the top left, brightest at the top.
-        inside(ctx, m) {
-            linear(ctx, [color(0xffffff, 0.5), color(0xffffff, 0.12), color(0xffffff, 0)], [0, 0.4, 0.62],
-                   from: CGPoint(x: box.minX, y: box.maxY), to: CGPoint(x: box.maxX, y: box.minY))
-        }
-    }
-
-    // 2. The trackpad, the back layer.
-    glass(trackpad, trackpadInv)
-    // 3. Depth between the layers: the hand casts a shadow onto the trackpad beneath it,
-    // like the layers of FaceTime's and Games' icons.
-    ctx.saveGState()
-    ctx.clip(to: full, mask: trackpad)
-    ctx.clip(to: full, mask: handInv)
-    // The hand widened a little, then blurred: dark right at the hand's edge and fading across the
-    // trackpad, so the gap still reads at Dock and Launchpad sizes. Mostly straight round the hand (only
-    // slightly down), since much of the trackpad it overlaps lies to its left.
-    let spread = CIImage(cgImage: hand).applyingFilter("CIMorphologyMaximum", parameters: ["inputRadius": 6])
-        .clampedToExtent().applyingGaussianBlur(sigma: 9)
-        .transformed(by: CGAffineTransform(translationX: 0, y: -4)).cropped(to: full)
-    let shade = mask { $0.draw(CIContext().createCGImage(spread, from: full)!, in: full) }
-    ctx.clip(to: full, mask: shade)
-    ctx.setFillColor(color(p.cast, 0.7)); ctx.fill(full)
-    ctx.restoreGState()
-    // 4. The hand, the front layer.
-    glass(hand, handInv)
-    return ctx.makeImage()!
-}
+// MARK: Output
 
 func png(_ image: CGImage, size: Int) -> Data {
     let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: rgb,
                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     ctx.interpolationQuality = .high
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
-    return NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!
-}
-/// A mask as a white shape on a clear background.
-func whiteLayer(_ m: CGImage) -> CGImage {
-    let ctx = CGContext(data: nil, width: N, height: N, bitsPerComponent: 8, bytesPerRow: 0, space: rgb,
-                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    ctx.clip(to: full, mask: m); ctx.setFillColor(color(0xffffff)); ctx.fill(full)
-    return ctx.makeImage()!
-}
+    return NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])! }
 
-// Files go next to this script (Icon/), whichever folder it's run from.
-let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-let docs = dir.deletingLastPathComponent().appendingPathComponent("docs")
-let command = CommandLine.arguments.dropFirst().first ?? "icns"
-
-switch command {
-case "layers":
-    // Layers for Icon Composer. Its canvas is the plate itself (1024, full bleed; it applies the
-    // rounded shape), so the symbol is scaled up by 1024/824 to keep its size and offset on the plate.
-    let k = S / body.width
-    let l = layers(width: (plateWidth * k).rounded(),
-                   optical: CGPoint(x: (plateOptical.x * k).rounded(), y: (plateOptical.y * k).rounded()))
-    let out = dir.appendingPathComponent("IconComposer")
-    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-    try png(whiteLayer(l.hand), size: N).write(to: out.appendingPathComponent("hand.png"))
-    try png(whiteLayer(l.trackpad), size: N).write(to: out.appendingPathComponent("trackpad.png"))
-    print("Wrote IconComposer/hand.png and IconComposer/trackpad.png")
-
-case "palettes":
-    // Every palette side by side, to choose from: palette-options.png.
-    let l = layers(width: plateWidth, optical: plateOptical)
-    let tile = 440, gap = 40, label = 70
-    let w = palettes.count * tile + (palettes.count + 1) * gap, h = tile + label + gap
-    let sheet = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: rgb,
-                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    sheet.setFillColor(color(0xececec)); sheet.fill(CGRect(x: 0, y: 0, width: w, height: h))
-    sheet.interpolationQuality = .high
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(cgContext: sheet, flipped: false)
-    for (i, p) in palettes.enumerated() {
-        let x = gap + i * (tile + gap)
-        sheet.draw(render(p, l), in: CGRect(x: x, y: label, width: tile, height: tile))
-        let text = NSAttributedString(string: p.name, attributes: [
-            .font: NSFont.systemFont(ofSize: 30, weight: .medium), .foregroundColor: NSColor(white: 0.2, alpha: 1)])
-        text.draw(at: NSPoint(x: CGFloat(x) + (CGFloat(tile) - text.size().width) / 2, y: 22))
-    }
-    NSGraphicsContext.restoreGraphicsState()
-    let data = NSBitmapImageRep(cgImage: sheet.makeImage()!).representation(using: .png, properties: [:])!
-    try data.write(to: dir.appendingPathComponent("palette-options.png"))
-    print("Wrote palette-options.png")
-
-default:
-    let master = render(chosen, layers(width: plateWidth, optical: plateOptical))
-    let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("AppIcon.iconset")
-    try? FileManager.default.removeItem(at: iconset)
-    try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
-    for base in [16, 32, 128, 256, 512] {
-        try png(master, size: base).write(to: iconset.appendingPathComponent("icon_\(base)x\(base).png"))
-        try png(master, size: base * 2).write(to: iconset.appendingPathComponent("icon_\(base)x\(base)@2x.png"))
-    }
-    try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
-    try png(master, size: 1024).write(to: docs.appendingPathComponent("icon.png"))
-    let task = Process()
-    task.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
-    task.arguments = ["-c", "icns", iconset.path, "-o", dir.appendingPathComponent("AppIcon.icns").path]
-    try task.run()
-    task.waitUntilExit()
-    print(task.terminationStatus == 0 ? "Wrote AppIcon.icns" : "iconutil failed")
-}
+let master = render()
+let iconDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+let name = dark ? "AppIcon-Dark" : "AppIcon"
+let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).iconset")
+try? FileManager.default.removeItem(at: iconset)
+try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
+for base in [16, 32, 128, 256, 512] {
+    try png(master, size: base).write(to: iconset.appendingPathComponent("icon_\(base)x\(base).png"))
+    try png(master, size: base * 2).write(to: iconset.appendingPathComponent("icon_\(base)x\(base)@2x.png")) }
+try png(master, size: 1024).write(to: iconDir.deletingLastPathComponent().appendingPathComponent(dark ? "docs/icon-dark.png" : "docs/icon.png"))
+let task = Process()
+task.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
+task.arguments = ["-c", "icns", iconset.path, "-o", iconDir.appendingPathComponent("\(name).icns").path]
+try task.run()
+task.waitUntilExit()
+print(task.terminationStatus == 0 ? "Wrote \(name).icns" : "iconutil failed")

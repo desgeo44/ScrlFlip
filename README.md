@@ -17,6 +17,7 @@ On a trackpad you want natural scrolling, where content follows your fingers. Wi
 - The change applies immediately, with no logging out, and System Settings shows the same value.
 - The menu bar icon shows the current mode: a hand on a trackpad, or a mouse. It also follows changes you make in System Settings.
 - Starts at login. You can turn that off in the menu.
+- A light and a dark app icon. Choose one in About ScrlFlip, or let it follow your Mac's appearance.
 - Light and dark mode, with tactile sounds and trackpad haptics. The sounds respect your "Play user interface sound effects" setting, and the animations respect Reduce Motion.
 - Keyboard support: arrow keys, Return, Escape and ⌘Q work while the menu is open.
 
@@ -59,11 +60,12 @@ Like the System Settings switch, the setting covers the trackpad and the mouse t
 | `Sources/ScrlFlip/ScrollDirection.swift` | Reading and setting natural scrolling |
 | `Sources/ScrlFlip/TactileMenu.swift` | The custom menu: panel, rows, switch, segmented control |
 | `Sources/ScrlFlip/Feel.swift` | Haptics, and the menu sounds, synthesised at runtime |
-| `Icon/make-icon.swift` | Draws the app icon in code and writes `Icon/AppIcon.icns` |
+| `Sources/ScrlFlip/About.swift` | The About window, and switching between the light and dark app icon |
+| `Icon/make-icon.swift` | Draws the app icons in code and writes `Icon/AppIcon.icns` and `Icon/AppIcon-Dark.icns` |
 | `Icon/IconComposer/` | The icon's layers and notes for building a layered macOS 26 icon |
 | `build.sh` | Build, sign, install |
 
-To redraw the icon, delete `Icon/AppIcon.icns` and run `./build.sh`, or run `swift Icon/make-icon.swift`.
+To redraw the icons, delete the `.icns` files in `Icon/` and run `./build.sh`, or run `swift Icon/make-icon.swift` for the light icon and `APPEARANCE=dark swift Icon/make-icon.swift` for the dark one.
 
 ## Credits
 
