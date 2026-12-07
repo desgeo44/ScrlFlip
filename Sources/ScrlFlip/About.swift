@@ -158,8 +158,15 @@ struct TactileDropdown: View {
         }
         .buttonStyle(PressReporter(pressed: { state.triggerPressed = $0 }))
         .onHover { state.triggerHovered = $0 }
-        .accessibilityLabel("App icon")
-        .accessibilityValue(state.choice.label)
+        // Stands in for VoiceOver as a native pop-up button. A pop-up button reads its value before its
+        // title, so the title goes in each option instead: "App icon, Automatic, pop up button".
+        .accessibilityRepresentation {
+            Picker("", selection: Binding(get: { state.choice }, set: { state.pick($0) })) {
+                ForEach(IconAppearance.allCases, id: \.self) { Text("App icon, \($0.label)").tag($0) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+        }
     }
 }
 
@@ -202,6 +209,10 @@ struct TactileDropdownMenu: View {
                         if inside { state.hovered = option } else if state.hovered == option { state.hovered = nil }
                     }
                     .onTapGesture { state.pick(option) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(option.label)
+                    .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { state.pick(option) }
             }
         }
         .padding(4)

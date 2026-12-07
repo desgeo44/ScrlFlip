@@ -320,13 +320,28 @@ struct TactileMenuView: View {
         })
         .accessibilityElement(children: .combine)
         // A segmented row is adjusted, not pressed.
-        .accessibilityAddTraits(item.segments == nil ? .isButton : [])
+        .modifier(RowTraits(item: item))
         .accessibilityLabel(item.spokenLabel)
         .accessibilityAction { activate(item) }
         .accessibilityAdjustableAction { direction in
             guard let count = item.segments?.count else { return }
             let next = item.selectedSegment + (direction == .increment ? 1 : -1)
             if next >= 0, next < count { pickSegment(item, next) }
+        }
+    }
+}
+
+/// A row is a button, a switch row a toggle (macOS 14 and later; a button before), and a segmented
+/// row neither, as it's adjusted rather than pressed.
+private struct RowTraits: ViewModifier {
+    let item: TactileMenuItem
+    func body(content: Content) -> some View {
+        if item.segments != nil {
+            content
+        } else if item.toggle != nil, #available(macOS 14, *) {
+            content.accessibilityAddTraits(.isToggle)
+        } else {
+            content.accessibilityAddTraits(.isButton)
         }
     }
 }
