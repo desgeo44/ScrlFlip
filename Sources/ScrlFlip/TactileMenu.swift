@@ -167,8 +167,8 @@ struct TactileSegmented: View {
         }
         .padding(Self.inset)
         .background(Capsule().fill(Ink.step(3, dark: dark)))
-        .accessibilityElement(children: .ignore)
-        .accessibilityValue(options.indices.contains(selected) ? options[selected] : "")
+        // The menu row says which option is chosen, after its title.
+        .accessibilityHidden(true)
     }
 }
 
@@ -234,6 +234,9 @@ struct TactileMenuView: View {
             }
         }
         .padding(Self.padding)
+        // Named, so VoiceOver opens the menu with its name rather than reading the first row twice.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Menu")
         .frame(width: state.width)
         // Row positions are measured here, before the open animation's scale, so a click mid-animation
         // still lands on the row under the pointer.
@@ -316,14 +319,27 @@ struct TactileMenuView: View {
             Color.clear.preference(key: MenuRowFramesKey.self, value: [item.id: g.frame(in: .named("menu"))])
         })
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityValue(item.toggle.map { $0 ? "On" : "Off" } ?? "")
+        // A segmented row is adjusted, not pressed.
+        .accessibilityAddTraits(item.segments == nil ? .isButton : [])
+        .accessibilityLabel(item.spokenLabel)
         .accessibilityAction { activate(item) }
         .accessibilityAdjustableAction { direction in
             guard let count = item.segments?.count else { return }
             let next = item.selectedSegment + (direction == .increment ? 1 : -1)
             if next >= 0, next < count { pickSegment(item, next) }
         }
+    }
+}
+
+extension TactileMenuItem {
+    /// What VoiceOver says for the row. VoiceOver reads a value before the label, so the row's state
+    /// goes in the label instead, after the title: "Scroll for, Mouse", "Launch at login, On".
+    var spokenLabel: String {
+        var parts = [title]
+        if let subtitle { parts.append(subtitle) }
+        if let toggle { parts.append(toggle ? "On" : "Off") }
+        if let segments, segments.indices.contains(selectedSegment) { parts.append(segments[selectedSegment]) }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -372,6 +388,8 @@ final class TactileMenu {
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 4)  // above the menu bar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.acceptsMouseMovedEvents = true
+        // VoiceOver names an untitled window after its first row, then reads that row again.
+        panel.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Menu"
         host = NSHostingView(rootView: TactileMenuView(state: state, activate: { _ in }))
         host.sizingOptions = []
         panel.contentView = host
@@ -452,6 +470,15 @@ final class TactileMenu {
         Haptics.tick(.generic)
         item.onSegment?(index)
         if let build { state.entries = build() }
+        announce(item)
+    }
+
+    /// Says a row's new state straight away, as VoiceOver only rereads a row when focus comes back to it.
+    private func announce(_ item: TactileMenuItem) {
+        guard NSWorkspace.shared.isVoiceOverEnabled,
+              let now = state.entries.compactMap(\.item).first(where: { $0.title == item.title }) else { return }
+        NSAccessibility.post(element: panel, notification: .announcementRequested,
+                             userInfo: [.announcement: now.spokenLabel, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     /// The segmented row and option under a point, if any.
@@ -474,6 +501,7 @@ final class TactileMenu {
             Haptics.tick(.generic)
             item.action()
             if let build { state.entries = build() }   // show the setting as it really is now
+            announce(item)
         } else {
             UISound.play(.click)
             close()
