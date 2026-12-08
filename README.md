@@ -15,6 +15,8 @@ On a trackpad you want natural scrolling, where content follows your fingers. Wi
 
 - **Trackpad** turns natural scrolling on. **Mouse** turns it off.
 - The change applies immediately, with no logging out, and System Settings shows the same value.
+- **⌃⌥⌘S** switches between the two from any app. The menu shows the shortcut under Scroll for.
+- **Flip automatically** picks Mouse when a mouse is connected and Trackpad when it's removed. It's off until you turn it on in the menu, needs no permissions, and you can still switch by hand in between.
 - The menu bar icon shows the current mode: a hand on a trackpad, or a mouse. It also follows changes you make in System Settings.
 - Starts at login. You can turn that off in the menu.
 - A light and a dark app icon. Choose one in About ScrlFlip, or let it follow your Mac's appearance.
@@ -50,6 +52,8 @@ Because the framework is private:
 - ScrlFlip can't be distributed through the Mac App Store.
 - A future macOS could remove the function. If that happens, the menu says so and greys out the switch rather than failing silently.
 
+The shortcut is a system hot key, so ScrlFlip never sees your other key presses. Automatic switching only looks at which devices are connected, not at what they do, so it doesn't need Input Monitoring either. A device counts as a mouse if it says it's one and isn't built in or a trackpad. Some wireless receivers say they're a mouse even when only a keyboard is paired to them, and ScrlFlip will see those as a mouse.
+
 Like the System Settings switch, the setting covers the trackpad and the mouse together. macOS has no separate setting for each.
 
 ## Project layout
@@ -58,11 +62,12 @@ Like the System Settings switch, the setting covers the trackpad and the mouse t
 |---|---|
 | `Sources/ScrlFlip/main.swift` | The app: menu bar item, menu contents, launch at login |
 | `Sources/ScrlFlip/ScrollDirection.swift` | Reading and setting natural scrolling |
+| `Sources/ScrlFlip/HotKey.swift` | The ⌃⌥⌘S shortcut |
+| `Sources/ScrlFlip/MouseWatcher.swift` | Noticing a mouse being connected or removed, for automatic switching |
 | `Sources/ScrlFlip/TactileMenu.swift` | The custom menu: panel, rows, switch, segmented control |
 | `Sources/ScrlFlip/Feel.swift` | Haptics, and the menu sounds, synthesised at runtime |
 | `Sources/ScrlFlip/About.swift` | The About window, and switching between the light and dark app icon |
 | `Icon/make-icon.swift` | Draws the app icons in code and writes `Icon/AppIcon.icns` and `Icon/AppIcon-Dark.icns` |
-| `Icon/IconComposer/` | The icon's layers and notes for building a layered macOS 26 icon |
 | `build.sh` | Build, sign, install |
 
 To redraw the icons, delete the `.icns` files in `Icon/` and run `./build.sh`, or run `swift Icon/make-icon.swift` for the light icon and `APPEARANCE=dark swift Icon/make-icon.swift` for the dark one.

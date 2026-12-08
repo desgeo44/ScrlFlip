@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var mode = ScrollMode.current
     private let log = Logger(subsystem: "app.scrlflip.ScrlFlip", category: "app")
+    private var hotKey: HotKey?
+    private var mouseWatcher: MouseWatcher?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Fixed width, so the menu bar doesn't shift when the wider trackpad icon swaps in.
@@ -33,6 +35,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.refresh() }
         }
         setUpLaunchAtLoginOnce()
+
+        let key = HotKey.switchMode
+        hotKey = HotKey(keyCode: key.keyCode, modifiers: key.modifiers) { [weak self] in self?.switchWithShortcut() }
+        if hotKey == nil { log.error("\(key.symbols, privacy: .public) is taken by another app") }
+        mouseWatcher = MouseWatcher { [weak self] connected in self?.mouseChanged(connected) }
+        if automatic { followMouse() }
     }
 
     /// Reads the real setting and shows it in the menu bar: a hand on a trackpad, or a mouse.
@@ -41,12 +49,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let button = statusItem?.button else { return }
         button.image = MenuBarIcon.image(mode, slotWidth: statusItem?.length ?? 28)
         button.setAccessibilityValue("\(mode.label) scrolling")
-        button.toolTip = "Scrolling for \(mode.label.lowercased())"
+        button.toolTip = "Scrolling for \(mode.label.lowercased())" + (hotKey != nil ? " (\(HotKey.switchMode.symbols) to switch)" : "")
     }
 
     private func setMode(_ new: ScrollMode) {
         ScrollDirection.set(natural: new.natural)
         refresh()
+    }
+
+    /// ⌃⌥⌘S flips the mode from anywhere, with the same sound and tick as picking it in the menu.
+    private func switchWithShortcut() {
+        guard ScrollDirection.available else { NSSound.beep(); return }
+        let new: ScrollMode = ScrollMode.current == .trackpad ? .mouse : .trackpad
+        UISound.play(.tabSwitch)
+        Haptics.tick(.generic)
+        setMode(new)
+        menu.reload()
+        if NSWorkspace.shared.isVoiceOverEnabled {
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                                 userInfo: [.announcement: "Scrolling for \(new.label)",
+                                            .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
+    }
+
+    // MARK: Automatic switching
+
+    /// Off at first. When on, connecting a mouse picks Mouse and removing it picks Trackpad. A
+    /// manual pick in between still works; the next connect or disconnect takes over again.
+    private var automatic: Bool {
+        get { UserDefaults.standard.bool(forKey: "switchesAutomatically") }
+        set { UserDefaults.standard.set(newValue, forKey: "switchesAutomatically") }
+    }
+
+    private func toggleAutomatic() {
+        automatic.toggle()
+        if automatic { followMouse() }
+    }
+
+    /// A mouse came or went: switch, with the same sound as the shortcut so you hear it happen.
+    private func mouseChanged(_ connected: Bool) {
+        guard automatic else { return }
+        followMouse(connected, sound: true)
+    }
+
+    /// Quiet at launch and when the toggle is turned on, which makes its own sound.
+    private func followMouse(_ connected: Bool = MouseWatcher.mouseConnected, sound: Bool = false) {
+        let new: ScrollMode = connected ? .mouse : .trackpad
+        guard ScrollDirection.available, new != ScrollMode.current else { return }
+        if sound { UISound.play(.tabSwitch) }
+        setMode(new)
+        menu.reload()
     }
 
     @objc private func toggleMenu() {
@@ -65,11 +117,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func entries() -> [TactileMenuEntry] {
         [
             .item(TactileMenuItem(title: "Scroll for",
-                                  subtitle: ScrollDirection.available ? nil : "Not available on this macOS",
+                                  subtitle: ScrollDirection.available
+                                      ? (hotKey != nil ? HotKey.switchMode.symbols : nil)
+                                      : "Not available on this macOS",
+                                  spokenSubtitle: hotKey != nil && ScrollDirection.available
+                                      ? "Switch with \(HotKey.switchMode.spoken)" : nil,
                                   segments: ScrollMode.allCases.map(\.label),
                                   selectedSegment: mode.rawValue,
                                   onSegment: { [weak self] in self?.setMode(ScrollMode(rawValue: $0) ?? .trackpad) },
                                   enabled: ScrollDirection.available)),
+            .item(TactileMenuItem(title: "Flip automatically",
+                                  toggle: automatic, enabled: ScrollDirection.available,
+                                  action: { [weak self] in self?.toggleAutomatic() })),
             .divider(),
             .item(TactileMenuItem(title: "Launch at login", toggle: launchesAtLogin,
                                   action: { [weak self] in self?.toggleLaunchAtLogin() })),

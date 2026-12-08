@@ -37,6 +37,8 @@ struct TactileMenuItem: Identifiable {
     var id: UUID { Self.stableID(title) }
     var title: String
     var subtitle: String?
+    /// How VoiceOver should say the subtitle, when its symbols (⌃⌥⌘) wouldn't read well.
+    var spokenSubtitle: String?
     var icon: String?
     var shortcut: String?
     /// A switch at the end of the row. Flipping it keeps the menu open.
@@ -350,8 +352,12 @@ extension TactileMenuItem {
     /// What VoiceOver says for the row. VoiceOver reads a value before the label, so the row's state
     /// goes in the label instead, after the title: "Scroll for, Mouse", "Launch at login, On".
     var spokenLabel: String {
+        [spokenState, spokenSubtitle ?? subtitle].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// The title and state alone, said again when the state changes.
+    var spokenState: String {
         var parts = [title]
-        if let subtitle { parts.append(subtitle) }
         if let toggle { parts.append(toggle ? "On" : "Off") }
         if let segments, segments.indices.contains(selectedSegment) { parts.append(segments[selectedSegment]) }
         return parts.joined(separator: ", ")
@@ -479,6 +485,12 @@ final class TactileMenu {
 
     /// A segment was picked: the pill springs over, with the tab-switch sound and a trackpad tick
     /// (the same tick as a switch). The menu stays open.
+    /// Shows the settings as they are now, if the menu is open (after a change from outside it).
+    func reload() {
+        guard isOpen, let build else { return }
+        state.entries = build()
+    }
+
     private func pickSegment(_ item: TactileMenuItem, _ index: Int) {
         guard item.enabled, index != item.selectedSegment else { return }
         UISound.play(.tabSwitch)
@@ -493,7 +505,7 @@ final class TactileMenu {
         guard NSWorkspace.shared.isVoiceOverEnabled,
               let now = state.entries.compactMap(\.item).first(where: { $0.title == item.title }) else { return }
         NSAccessibility.post(element: panel, notification: .announcementRequested,
-                             userInfo: [.announcement: now.spokenLabel, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+                             userInfo: [.announcement: now.spokenState, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     /// The segmented row and option under a point, if any.

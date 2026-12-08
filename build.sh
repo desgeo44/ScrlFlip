@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds ScrlFlip.app from ScrlFlip.swift, installs it in /Applications and opens it.
+# Builds ScrlFlip.app from Sources/ScrlFlip, installs it in /Applications and opens it.
 # Requires Xcode or the Command Line Tools.
 set -e
 cd "$(dirname "$0")"
@@ -34,8 +34,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <key>CFBundleExecutable</key><string>ScrlFlip</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>1</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleShortVersionString</key><string>1.1</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>LSUIElement</key><true/>
