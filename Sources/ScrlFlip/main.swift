@@ -65,12 +65,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Haptics.tick(.generic)
         setMode(new)
         menu.reload()
-        if NSWorkspace.shared.isVoiceOverEnabled {
-            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                                 userInfo: [.announcement: "Scrolling for \(new.label)",
-                                            .priority: NSAccessibilityPriorityLevel.high.rawValue])
-        }
+        announce("Scrolling for \(new.label)")
     }
+
+    private let announcer = Announcer()
+
+    private func announce(_ text: String) { announcer.say(text) }
 
     // MARK: Automatic switching
 
@@ -86,7 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if automatic { followMouse() }
     }
 
-    /// A mouse came or went: switch, with the same sound as the shortcut so you hear it happen.
+    /// A mouse came or went: switch, with the same sound as the shortcut so you hear it happen, and
+    /// tell VoiceOver why.
     private func mouseChanged(_ connected: Bool) {
         guard automatic else { return }
         followMouse(connected, sound: true)
@@ -96,9 +97,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func followMouse(_ connected: Bool = MouseWatcher.mouseConnected, sound: Bool = false) {
         let new: ScrollMode = connected ? .mouse : .trackpad
         guard ScrollDirection.available, new != ScrollMode.current else { return }
-        if sound { UISound.play(.tabSwitch) }
         setMode(new)
         menu.reload()
+        if sound {
+            UISound.play(.tabSwitch)
+            announce("Mouse \(connected ? "connected" : "removed"). Scrolling for \(new.label)")
+        }
     }
 
     @objc private func toggleMenu() {
