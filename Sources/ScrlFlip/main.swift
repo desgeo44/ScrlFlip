@@ -44,17 +44,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Reads the real setting and shows it in the menu bar: a hand on a trackpad, or a mouse.
-    private func refresh() {
+    /// `crossfade` blends the icons over 150ms, for a switch you didn't make yourself (Flip
+    /// automatically), so it's noticed. Switches you make stay instant. A fade isn't movement, so it
+    /// stays with Reduce Motion on.
+    private func refresh(crossfade: Bool = false) {
         mode = ScrollMode.current
         guard let button = statusItem?.button else { return }
+        if crossfade {
+            button.wantsLayer = true
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.15
+            fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)   // the tactile curve
+            button.layer?.add(fade, forKey: "modeChange")
+        }
         button.image = MenuBarIcon.image(mode, slotWidth: statusItem?.length ?? 28)
         button.setAccessibilityValue("\(mode.label) scrolling")
         button.toolTip = "Scrolling for \(mode.label.lowercased())" + (hotKey != nil ? " (\(HotKey.switchMode.symbols) to switch)" : "")
     }
 
-    private func setMode(_ new: ScrollMode) {
+    private func setMode(_ new: ScrollMode, crossfade: Bool = false) {
         ScrollDirection.set(natural: new.natural)
-        refresh()
+        refresh(crossfade: crossfade)
     }
 
     /// ⌃⌥⌘S flips the mode from anywhere, with the same sound and tick as picking it in the menu.
@@ -97,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func followMouse(_ connected: Bool = MouseWatcher.mouseConnected, sound: Bool = false) {
         let new: ScrollMode = connected ? .mouse : .trackpad
         guard ScrollDirection.available, new != ScrollMode.current else { return }
-        setMode(new)
+        setMode(new, crossfade: sound)   // a mouse came or went, so the icon fades to say so
         menu.reload()
         if sound {
             UISound.play(.tabSwitch)
@@ -114,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.ignoredFrame = frame
         button.highlight(true)
         menu.show(width: 248, at: NSPoint(x: frame.minX, y: frame.minY - 4), on: screen, anchor: .top,
+                  growFromX: frame.midX,
                   entries: { [weak self] in self?.entries() ?? [] },
                   onClose: { [weak button] in button?.highlight(false) })
     }

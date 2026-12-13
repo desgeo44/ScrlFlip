@@ -29,6 +29,10 @@ enum Ink {
 extension Animation {
     /// The tactile curve: a strong ease-out, for anything the user caused.
     static func tactile(_ duration: Double) -> Animation { .timingCurve(0.23, 1, 0.32, 1, duration: duration) }
+
+    /// The tactile spring, for things that travel: the segment pill and the switch knob. A little
+    /// bounce (about .12) that never carries past the track's ends.
+    static let tactileSpring = Animation.spring(response: 0.4, dampingFraction: 0.88)
 }
 
 struct TactileMenuItem: Identifiable {
@@ -93,6 +97,8 @@ final class TactileMenuState: ObservableObject {
     @Published var entries: [TactileMenuEntry] = []
     @Published var shown = false
     @Published var highlighted: UUID?
+    /// True when the keyboard moved the highlight last; it then moves without a fade.
+    @Published var highlightedByKeyboard = false
     @Published var pressed: UUID?
     /// The segment under the pointer / being pressed (see `segmentKey`).
     @Published var hoveredSegment: String?
@@ -137,19 +143,34 @@ struct TactileSegmented: View {
         return ceil(widest) + 12
     }
 
+    /// The pill: raised like a button, borrowed from the menu surface.
+    private func pill(width: CGFloat, ink: Color) -> some View {
+        Capsule()
+            .fill(dark ? Ink.step(4, dark: true) : Color.white)
+            .overlay(Capsule().strokeBorder(Ink.step(7, dark: true).opacity(dark ? 1 : 0), lineWidth: hairline))
+            .background(Capsule().inset(by: -1).fill(ink.opacity(dark ? 0 : 0.08)))
+            .shadow(color: ink.opacity(dark ? 0.5 : 0.12), radius: 1, y: 1)
+            .frame(width: width, height: Self.height)
+    }
+
     var body: some View {
         let w = optionWidth
         let ink = Ink.shadow(dark: dark)
         ZStack(alignment: .leading) {
-            // The pill: raised like a button, borrowed from the menu surface.
-            Capsule()
-                .fill(dark ? Ink.step(4, dark: true) : Color.white)
-                .overlay(Capsule().strokeBorder(Ink.step(7, dark: true).opacity(dark ? 1 : 0), lineWidth: hairline))
-                .background(Capsule().inset(by: -1).fill(ink.opacity(dark ? 0 : 0.08)))
-                .shadow(color: ink.opacity(dark ? 0.5 : 0.12), radius: 1, y: 1)
-                .frame(width: w, height: Self.height)
-                .offset(x: CGFloat(selected) * (w + Self.gap))
-                .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.88), value: selected)
+            if reduceMotion {
+                // With Reduce Motion the pill doesn't travel: it fades out at the old option and in at the new.
+                HStack(spacing: Self.gap) {
+                    ForEach(options.indices, id: \.self) { i in
+                        pill(width: w, ink: ink)
+                            .opacity(i == selected ? 1 : 0)
+                            .animation(.tactile(0.15), value: selected)
+                    }
+                }
+            } else {
+                pill(width: w, ink: ink)
+                    .offset(x: CGFloat(selected) * (w + Self.gap))
+                    .animation(.tactileSpring, value: selected)
+            }
             HStack(spacing: Self.gap) {
                 ForEach(Array(options.enumerated()), id: \.offset) { i, option in
                     let key = segmentKey(id, i)
@@ -158,7 +179,7 @@ struct TactileSegmented: View {
                         .font(Font(Self.font))
                         .foregroundColor(Ink.step(strong ? 12 : 11, dark: dark))
                         .frame(width: w, height: Self.height)
-                        .scaleEffect(pressed == key && i != selected ? 0.94 : 1)
+                        .scaleEffect(pressed == key && i != selected && !reduceMotion ? 0.97 : 1)
                         .animation(.tactile(0.15), value: strong)
                         .animation(.tactile(0.15), value: pressed == key)
                         .background(GeometryReader { g in
@@ -191,7 +212,8 @@ struct TactileSwitch: View {
         ZStack(alignment: isOn ? .trailing : .leading) {
             Capsule()
                 .fill(isOn ? Ink.switchOn : (dark ? Ink.switchOffDark : Ink.step(7, dark: false)))
-                .animation(reduceMotion ? nil : .tactile(0.15), value: isOn)
+                // With Reduce Motion the knob jumps, but the track still fades to its new colour.
+                .animation(reduceMotion ? .tactile(0.15) : .tactileSpring, value: isOn)
             Circle()
                 .fill(Color.white)
                 .overlay(Circle().strokeBorder(Ink.shadow(dark: dark).opacity(dark ? 0.35 : 0.08), lineWidth: 0.5))
@@ -200,8 +222,8 @@ struct TactileSwitch: View {
                 .padding(3)
         }
         .frame(width: 30, height: 18)
-        // The knob springs across with a little bounce that stays inside the track.
-        .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.8), value: isOn)
+        // The knob springs across and the track turns green on the same spring, so they arrive together.
+        .animation(reduceMotion ? nil : .tactileSpring, value: isOn)
         .accessibilityHidden(true)
     }
 }
@@ -313,9 +335,9 @@ struct TactileMenuView: View {
         .padding(.trailing, item.segments != nil ? (item.subtitle != nil ? 6 : 4) : 8)
         .frame(height: item.subtitle != nil ? 40 : (item.segments != nil ? 36 : 32))
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(fill))
-        .scaleEffect(down ? 0.99 : 1)
+        .scaleEffect(down && !reduceMotion ? 0.99 : 1)
         .opacity(item.enabled ? 1 : 0.6)
-        .animation(.tactile(0.15), value: hot)
+        .animation(state.highlightedByKeyboard ? nil : .tactile(0.15), value: hot)
         .animation(.tactile(0.15), value: down)
         .background(GeometryReader { g in
             Color.clear.preference(key: MenuRowFramesKey.self, value: [item.id: g.frame(in: .named("menu"))])
@@ -420,7 +442,10 @@ final class TactileMenu {
 
     /// `topLeft` is where the menu's visible top-left corner goes, in screen coordinates. If there's
     /// no room below or to the right, it opens above or to the left instead.
+    /// `growFromX`, a screen x coordinate, makes the menu grow from that point on its top edge (or
+    /// bottom edge when it opens upward), usually the centre of what opened it.
     func show(width: CGFloat, at topLeft: NSPoint, on screen: NSScreen, anchor: UnitPoint,
+              growFromX: CGFloat? = nil,
               entries build: @escaping () -> [TactileMenuEntry], onClose: (() -> Void)? = nil) {
         if isOpen { close(animated: false) }
         orderOutTask?.cancel()
@@ -429,6 +454,7 @@ final class TactileMenu {
         state.entries = build()
         state.width = width
         state.highlighted = nil
+        state.highlightedByKeyboard = false
         state.pressed = nil
         state.hoveredSegment = nil
         state.pressedSegment = nil
@@ -445,11 +471,18 @@ final class TactileMenu {
                                                       width: screen.frame.width, height: 0))
         var origin = NSPoint(x: topLeft.x, y: topLeft.y - body.height)
         var anchorPoint = anchor
+        var opensUpward = false
         if origin.y < bounds.minY + 4 {                       // no room below: open upwards
             origin.y = min(topLeft.y, bounds.maxY - body.height - 4)
+            opensUpward = true
             if anchor == .topLeading { anchorPoint = .bottomLeading }
         }
         origin.x = min(max(origin.x, bounds.minX + 4), bounds.maxX - body.width - 4)
+        // Grow from the point under whatever opened the menu, measured after the menu has been kept on screen.
+        if let growFromX, body.width > 0 {
+            let unitX = min(max((growFromX - origin.x) / body.width, 0), 1)
+            anchorPoint = UnitPoint(x: unitX, y: opensUpward ? 1 : 0)
+        }
         state.anchor = anchorPoint
         let px = max(screen.backingScaleFactor, 1)
         let frame = NSRect(x: origin.x - room, y: origin.y - room, width: size.width, height: size.height)
@@ -594,7 +627,10 @@ final class TactileMenu {
         guard p != lastMouse else { return }   // leave a keyboard highlight alone until the pointer moves
         lastMouse = p
         let id = row(at: p).flatMap { $0.enabled ? $0.id : nil }
-        if state.highlighted != id { state.highlighted = id }
+        if state.highlighted != id {
+            state.highlightedByKeyboard = false
+            state.highlighted = id
+        }
         let seg = segment(at: p).map { segmentKey($0.item.id, $0.index) }
         if state.hoveredSegment != seg { state.hoveredSegment = seg }
         if let pressed = state.pressedSegment, pressed != seg { state.pressedSegment = nil }
@@ -644,6 +680,7 @@ final class TactileMenu {
             let next: Int
             if event.keyCode == 125 { next = index.map { min($0 + 1, enabled.count - 1) } ?? 0 }
             else { next = index.map { max($0 - 1, 0) } ?? enabled.count - 1 }
+            state.highlightedByKeyboard = true
             state.highlighted = enabled[next].id
         case 123, 124:  // left, right: move the highlighted row's segment
             if let item = enabled.first(where: { $0.id == state.highlighted }), let count = item.segments?.count {
