@@ -88,18 +88,55 @@ else
     codesign --force --sign - "$APP"
 fi
 
-# A release: the disk image. It holds the app and a link to Applications, so installing is one drag.
-# It isn't notarized (that needs a paid Apple Developer account), so macOS asks people to allow it in
-# Privacy & Security the first time; the website's install guide walks through that.
+# A release: the disk image. It opens as a small window, like the About window: the app on the left,
+# Applications on the right, a chevron between them and "Drag ScrlFlip onto Applications" under them,
+# on the About window's light colours (Finder can't switch a disk image's background with the system's
+# appearance, and draws the icons' names in black, so it's always light). Finder lays the window out (the first run asks to let this Terminal control Finder). It isn't notarized (that
+# needs a paid Apple Developer account), so macOS asks people to allow it in Privacy & Security the
+# first time; the website's install guide walks through that.
 if [ $DMG = 1 ]; then
-    STAGE="$(mktemp -d)/ScrlFlip"
-    mkdir -p "$STAGE"
-    cp -R "$APP" "$STAGE/"
-    ln -s /Applications "$STAGE/Applications"
-    rm -f .build/ScrlFlip.dmg
-    hdiutil create -volname ScrlFlip -srcfolder "$STAGE" -fs HFS+ -format UDZO -imagekey zlib-level=9 \
-        -ov .build/ScrlFlip.dmg >/dev/null
-    rm -rf "$(dirname "$STAGE")"
+    WORK="$(mktemp -d)"
+    swift Icon/make-dmg-background.swift "$WORK" >/dev/null
+    rm -f .build/ScrlFlip.dmg "$WORK/rw.dmg"
+    hdiutil detach /Volumes/ScrlFlip -quiet 2>/dev/null || true
+    hdiutil create -size 40m -fs HFS+ -volname ScrlFlip -type UDIF "$WORK/rw.dmg" >/dev/null
+    hdiutil attach "$WORK/rw.dmg" -noautoopen >/dev/null
+    VOL=/Volumes/ScrlFlip
+    cp -R "$APP" "$VOL/"
+    ln -s /Applications "$VOL/Applications"
+    mkdir "$VOL/.background"
+    tiffutil -cathidpicheck "$WORK/dmg-background.png" "$WORK/dmg-background@2x.png" \
+        -out "$VOL/.background/background.tiff" 2>/dev/null
+    # The disk shows the app icon in the window's title and on the desktop.
+    cp Icon/AppIcon.icns "$VOL/.VolumeIcon.icns"
+    SetFile -a C "$VOL"
+    # 560 × 320 points inside; Finder's bounds include the title bar.
+    osascript <<'APPLESCRIPT'
+tell application "Finder"
+    tell disk "ScrlFlip"
+        open
+        set current view of container window to icon view
+        set toolbar visible of container window to false
+        set statusbar visible of container window to false
+        set bounds of container window to {200, 120, 760, 468}
+        set opts to icon view options of container window
+        set arrangement of opts to not arranged
+        set icon size of opts to 112
+        set text size of opts to 13
+        set background picture of opts to file ".background:background.tiff"
+        set position of item "ScrlFlip.app" of container window to {150, 136}
+        set position of item "Applications" of container window to {410, 136}
+        update without registering applications
+        delay 1
+        close
+    end tell
+end tell
+APPLESCRIPT
+    sync
+    rm -rf "$VOL/.fseventsd"
+    hdiutil detach "$VOL" -quiet
+    hdiutil convert "$WORK/rw.dmg" -format UDZO -imagekey zlib-level=9 -o .build/ScrlFlip.dmg >/dev/null
+    rm -rf "$WORK"
     echo "Made .build/ScrlFlip.dmg"
     exit 0
 fi
