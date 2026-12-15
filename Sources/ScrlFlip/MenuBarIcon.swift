@@ -5,9 +5,10 @@ import AppKit
 /// The menu bar icon: a hand on a trackpad, or a mouse (SF Symbols), drawn as a template image.
 ///
 /// Each symbol is placed by its ink, not its frame: the drawn pixels are centred in the menu bar slot,
-/// then moved by a fixed optical offset. Everything lands on whole pixels of the display that draws it,
-/// since a symbol between two pixels is smeared across both. That shows most on a 1x display (one pixel
-/// per point), which gets its own sizes: there a symbol's strokes only stay sharp at some sizes.
+/// like the system's own menu bar icons, then moved by a small optical offset where its shape needs one.
+/// Everything lands on whole pixels of the display that draws it, since a symbol between two pixels is
+/// smeared across both. That shows most on a 1x display (one pixel per point), which gets its own sizes:
+/// there a symbol's strokes only stay sharp at some sizes.
 enum MenuBarIcon {
     /// How a symbol is drawn on one kind of display.
     struct Look {
@@ -23,13 +24,13 @@ enum MenuBarIcon {
     static func look(_ mode: ScrollMode, retina: Bool) -> Look {
         switch (mode, retina) {
         // The trackpad is drawn a size up from the mouse: its outline is light and reads small. Its weight
-        // is at the top left (the pad's corner and the fingertip), so on Retina it's moved down and right
-        // to look centred. At 1x it needs two pixels down.
-        case (.trackpad, true): return Look(size: 15.5, right: 1.5, down: 1)
-        case (.trackpad, false): return Look(size: 15.25, down: 2)
-        // The mouse is a tall, narrow capsule: at 1x it sits a pixel lower, on Retina a little higher.
-        case (.mouse, true): return Look(size: 14.5, down: -0.5)
-        case (.mouse, false): return Look(size: 14.25, down: 1)
+        // is at the top left (the pad's corner and the fingertip), so it's moved a little down and right to
+        // look centred: half a point down on Retina, one whole pixel at 1x. Bigger nudges read as low.
+        // The mouse is symmetric, so it sits exactly centred by its ink.
+        case (.trackpad, true): return Look(size: 15.5, right: 1, down: 0.5)
+        case (.trackpad, false): return Look(size: 15.25, right: 1, down: 1)
+        case (.mouse, true): return Look(size: 14.5)
+        case (.mouse, false): return Look(size: 14.25)
         }
     }
 

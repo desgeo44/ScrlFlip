@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseDown, .rightMouseDown])
         }
         statusItem = item
+        item.fadeInIcon()
         refresh()
         IconSwitcher.shared.apply()   // also starts following the system's Light / Dark change
 
@@ -116,6 +117,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Quitting: the menu bar icon fades out first, then the app goes.
+    private var quitting = false
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !quitting, let item = statusItem else { return .terminateNow }
+        quitting = true
+        item.fadeOutIcon { NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
     @objc private func toggleMenu() {
         guard let button = statusItem?.button, let window = button.window, let screen = window.screen else { return }
         if menu.isOpen { menu.close(); return }
@@ -192,3 +202,34 @@ let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
+
+// MARK: - Menu bar icon fade
+
+extension NSStatusItem {
+    /// The icon fades in when the app opens and out when it quits, instead of popping. Opacity only, so
+    /// it's the same with Reduce Motion on. In on the strong ease-out; out a little faster, as exits
+    /// should be. (The system adds and removes the slot itself; only the icon in it fades.)
+    @MainActor func fadeInIcon() {
+        guard let button else { return }
+        button.alphaValue = 0
+        // Next turn of the run loop, once the menu bar has placed the button.
+        DispatchQueue.main.async {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.2
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+                button.animator().alphaValue = 1
+            }
+        }
+    }
+
+    @MainActor func fadeOutIcon(then done: @escaping @MainActor () -> Void) {
+        guard let button else { done(); return }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.15
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+            button.animator().alphaValue = 0
+        }, completionHandler: {
+            MainActor.assumeIsolated { done() }
+        })
+    }
+}
