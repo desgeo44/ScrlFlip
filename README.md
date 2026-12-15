@@ -53,13 +53,24 @@ VoiceOver then says it in your VoiceOver voice, after anything it's already sayi
 
 ## Install
 
-ScrlFlip is built from source. You need macOS 13 or later and the Xcode Command Line Tools (`xcode-select --install`).
+**Download:** get `ScrlFlip.dmg` from the [latest release](https://github.com/desgeo44/ScrlFlip/releases/latest), open it and drag ScrlFlip onto Applications. It runs on Apple silicon and Intel Macs with macOS 13 or later.
+
+ScrlFlip isn't notarized by Apple, so the first time you open it macOS says it can't check it:
+1. Click **Done**.
+2. Open **System Settings → Privacy & Security**, scroll down to Security and click **Open Anyway** next to ScrlFlip.
+3. Confirm with your password or Touch ID.
+
+You only do this once.
+
+**Build from source:** you need macOS 13 or later and the Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
 git clone https://github.com/desgeo44/ScrlFlip.git
 cd ScrlFlip
 ./build.sh
 ```
+
+`./build.sh --dmg` makes the release disk image instead, `.build/ScrlFlip.dmg`, built for Apple silicon and Intel, without installing anything.
 
 `build.sh` does the following:
 - compiles the app

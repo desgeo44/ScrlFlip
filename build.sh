@@ -1,11 +1,15 @@
 #!/bin/bash
 # Builds ScrlFlip.app from Sources/ScrlFlip, installs it in /Applications and opens it.
+#   ./build.sh --dmg   builds it for Apple silicon and Intel and packs it into .build/ScrlFlip.dmg for a
+#                      release instead: a disk image with the app and an Applications folder to drag it
+#                      onto. Nothing is installed.
 # Requires Xcode or the Command Line Tools.
 set -e
 cd "$(dirname "$0")"
+DMG=0; [ "$1" = "--dmg" ] && DMG=1
 
 # Close any running copy first, otherwise "open" would just reuse the old one.
-pkill -x ScrlFlip 2>/dev/null || true
+[ $DMG = 0 ] && { pkill -x ScrlFlip 2>/dev/null || true; }
 
 # Built in a hidden folder, so Spotlight only finds the installed copy.
 APP=".build/ScrlFlip.app"
@@ -13,8 +17,18 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # Swift 6 language mode (strict concurrency checks). The target matches LSMinimumSystemVersion below.
-swiftc -O -swift-version 6 -target "$(uname -m)-apple-macos13.0" \
-    Sources/ScrlFlip/*.swift -o "$APP/Contents/MacOS/ScrlFlip"
+# A release is built for both kinds of Mac and joined into one universal binary.
+if [ $DMG = 1 ]; then
+    for ARCH in arm64 x86_64; do
+        swiftc -O -swift-version 6 -target "$ARCH-apple-macos13.0" \
+            Sources/ScrlFlip/*.swift -o ".build/ScrlFlip-$ARCH"
+    done
+    lipo -create .build/ScrlFlip-arm64 .build/ScrlFlip-x86_64 -output "$APP/Contents/MacOS/ScrlFlip"
+    rm .build/ScrlFlip-arm64 .build/ScrlFlip-x86_64
+else
+    swiftc -O -swift-version 6 -target "$(uname -m)-apple-macos13.0" \
+        Sources/ScrlFlip/*.swift -o "$APP/Contents/MacOS/ScrlFlip"
+fi
 
 # The app icons are drawn by Icon/make-icon.swift; each is only redrawn when its .icns is missing.
 if [ ! -f Icon/AppIcon.icns ]; then swift Icon/make-icon.swift; fi
@@ -34,8 +48,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <key>CFBundleExecutable</key><string>ScrlFlip</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>4</string>
-    <key>CFBundleShortVersionString</key><string>1.1.2</string>
+    <key>CFBundleVersion</key><string>5</string>
+    <key>CFBundleShortVersionString</key><string>1.1.3</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>LSUIElement</key><true/>
@@ -72,6 +86,22 @@ if codesign --force --sign "$IDENTITY" --keychain "$KEYCHAIN" "$APP" 2>/dev/null
 else
     echo "Local certificate didn't work; using a throwaway signature"
     codesign --force --sign - "$APP"
+fi
+
+# A release: the disk image. It holds the app and a link to Applications, so installing is one drag.
+# It isn't notarized (that needs a paid Apple Developer account), so macOS asks people to allow it in
+# Privacy & Security the first time; the website's install guide walks through that.
+if [ $DMG = 1 ]; then
+    STAGE="$(mktemp -d)/ScrlFlip"
+    mkdir -p "$STAGE"
+    cp -R "$APP" "$STAGE/"
+    ln -s /Applications "$STAGE/Applications"
+    rm -f .build/ScrlFlip.dmg
+    hdiutil create -volname ScrlFlip -srcfolder "$STAGE" -fs HFS+ -format UDZO -imagekey zlib-level=9 \
+        -ov .build/ScrlFlip.dmg >/dev/null
+    rm -rf "$(dirname "$STAGE")"
+    echo "Made .build/ScrlFlip.dmg"
+    exit 0
 fi
 
 # Install. The login item points here, so it keeps working across rebuilds.
