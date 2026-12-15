@@ -1,6 +1,8 @@
 // Draws ScrlFlip's app icon: writes AppIcon.icns next to this script, and a preview to docs/icon.png.
 // Run: swift Icon/make-icon.swift                    the light icon (build.sh does this when AppIcon.icns is missing)
 //      APPEARANCE=dark swift Icon/make-icon.swift    the dark icon, AppIcon-Dark.icns and docs/icon-dark.png
+//      SWITCH_ONLY=1 swift Icon/make-icon.swift      just the switch on a transparent background, no tile:
+//                                                    docs/icon-switch.png, cropped to the switch and its shadow
 //
 // A physical object: a glossy, see-through crimson rocker switch, lit from inside, with "I" pressed in.
 // Its black bezel sits in a shallow well in a matte porcelain tile. The lit plastic runs along an LED
@@ -60,6 +62,8 @@ func ledColor(_ t: CGFloat) -> CGColor {
 /// APPEARANCE=dark draws the dark-mode variant: graphite ceramic instead of porcelain.
 let dark = ProcessInfo.processInfo.environment["APPEARANCE"] == "dark"
 func th(_ light: CGColor, _ darkColor: CGColor) -> CGColor { dark ? darkColor : light }
+/// SWITCH_ONLY=1 draws the switch alone: no tile, no well, transparent around it.
+let switchOnly = ProcessInfo.processInfo.environment["SWITCH_ONLY"] == "1"
 
 
 func newCanvas() -> CGContext {
@@ -111,13 +115,14 @@ func prisms(_ x: CGContext, _ r: CGRect, cell: CGFloat, sy: CGFloat = 1, alpha: 
 // MARK: The icon
 
 func render() -> CGImage {
-    let x = newCanvas(); porcelain(x)
+    let x = newCanvas(); if !switchOnly { porcelain(x) }
     let col = ledColor(1)
     let b = CGRect(x: 512 - 214, y: 512 - 262, width: 428, height: 524)     // the black bezel
     let bezel = rr(b, 44)
     // The well: a shallow recess in the porcelain that the bezel sits in.
-    well(x, rr(b.insetBy(dx: -28, dy: -28), 72))
-    clip(x, tile) {
+    if !switchOnly { well(x, rr(b.insetBy(dx: -28, dy: -28), 72)) }
+    // On its own the shadows fall on nothing, so they aren't clipped to the tile.
+    clip(x, switchOnly ? CGPath(rect: CGRect(x: 0, y: 0, width: S, height: S), transform: nil) : tile) {
         // The rocker's light spills onto the porcelain around the bezel.
         x.saveGState(); x.setShadow(offset: CGSize(width: 0, height: 10), blur: 90, color: col.copy(alpha: 0.18)!); fill(x, bezel, c(0x101012)); x.restoreGState()
         // Strong shadows.
@@ -201,7 +206,8 @@ func render() -> CGImage {
     let oc = CGPoint(x: r.midX, y: low.minY + low.height * 0.55)
     let oRing = CGMutablePath(); oRing.addPath(circle(50, oc.x, oc.y)); oRing.addPath(circle(33, oc.x, oc.y))
     glowFill(oRing, evenOdd: true)
-    tileEdge(x); return x.makeImage()! }
+    if !switchOnly { tileEdge(x) }
+    return x.makeImage()! }
 
 // MARK: Output
 
@@ -213,6 +219,14 @@ func png(_ image: CGImage, size: Int) -> Data {
     return NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])! }
 
 let master = render()
+if switchOnly {
+    // Cropped to the bezel with room for its glow and the shadow below it (image rows run top down).
+    let crop = master.cropping(to: CGRect(x: 512 - 214 - 72, y: 250 - 64, width: 428 + 144, height: 524 + 64 + 112))!
+    let out = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("docs/icon-switch.png")
+    try NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:])!.write(to: out)
+    print("Wrote docs/icon-switch.png")
+    exit(0)
+}
 let iconDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let name = dark ? "AppIcon-Dark" : "AppIcon"
 let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).iconset")
