@@ -11,3 +11,6 @@
 Icon/palette-options.png
 
 .DS_Store
+
+# The website, kept in its own repository
+site/
