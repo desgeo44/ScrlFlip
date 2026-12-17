@@ -256,7 +256,7 @@ struct AboutView: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(Ink.step(10, dark: dark))
                     .padding(.top, 2)
-                Text("Scrolling for trackpad or mouse.")
+                Text("The flip side of natural scrolling.")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(Ink.step(11, dark: dark))
                     .padding(.top, 12)
@@ -312,7 +312,10 @@ final class AboutWindowController {
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: AboutView(state: state))
-            w.center()
+            // SwiftUI keeps the 320-point view below the title bar, so it grows the window by the
+            // bar's height once it's on screen, pushing it below centre. Size it for that up front.
+            let bar = w.frame.height - w.contentLayoutRect.height
+            w.setContentSize(NSSize(width: 320, height: 320 + bar))
             window = w
             // Escape closes the menu first, then the window.
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
@@ -321,6 +324,9 @@ final class AboutWindowController {
                 return nil
             }
         }
+        // Centred each time it opens from closed, so it never reopens where it was dragged or where a
+        // display that's gone left it. While it's open, it stays put.
+        if let window, !window.isVisible { window.center() }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
