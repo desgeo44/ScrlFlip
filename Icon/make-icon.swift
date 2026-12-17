@@ -1,8 +1,16 @@
 // Draws ScrlFlip's app icon: writes AppIcon.icns next to this script, and a preview to docs/icon.png.
 // Run: swift Icon/make-icon.swift                    the light icon (build.sh does this when AppIcon.icns is missing)
 //      APPEARANCE=dark swift Icon/make-icon.swift    the dark icon, AppIcon-Dark.icns and docs/icon-dark.png
-//      SWITCH_ONLY=1 swift Icon/make-icon.swift      just the switch on a transparent background, no tile:
-//                                                    docs/icon-switch.png, cropped to the switch and its shadow
+//      SWITCH_ONLY=1 swift Icon/make-icon.swift      just the switch on a transparent background, no tile
+//                                                    and no shadow: docs/icon-switch.png, cropped to the bezel
+//        SWITCH_STATE=off                            "O" pressed in and the lamp off, instead of "I" and lit
+//        LAMP=on|off                                 the lamp on its own, whichever side is pressed in
+//        SWITCH_LAYER=bezel|rocker|frame             only the bezel, only what's in its opening, or the
+//                                                    bezel with its opening clear
+//        SWITCH_LAYER=faces                          the rocker's two faces as flat textures, for a page to
+//                                                    build it in 3D: OUT-up.png and OUT-down.png
+//        SWITCH_LAYER=spill                          only the lamp's light round the rocker
+//        OUT=path                                    where to write it, instead of docs/icon-switch.png
 //
 // A physical object: a glossy, see-through crimson rocker switch, lit from inside, with "I" pressed in.
 // Its black bezel sits in a shallow well in a matte porcelain tile. The lit plastic runs along an LED
@@ -64,6 +72,17 @@ let dark = ProcessInfo.processInfo.environment["APPEARANCE"] == "dark"
 func th(_ light: CGColor, _ darkColor: CGColor) -> CGColor { dark ? darkColor : light }
 /// SWITCH_ONLY=1 draws the switch alone: no tile, no well, transparent around it.
 let switchOnly = ProcessInfo.processInfo.environment["SWITCH_ONLY"] == "1"
+/// The switch's other position: "O" pressed in, the lamp behind the plastic off.
+let switchOff = switchOnly && ProcessInfo.processInfo.environment["SWITCH_STATE"] == "off"
+/// The lamp, on its own: LAMP=on|off lights either position (by default it's off only with "O" in).
+let lampOff = switchOnly && (ProcessInfo.processInfo.environment["LAMP"].map { $0 == "off" } ?? switchOff)
+/// One part of the switch: the bezel, or the rocker in its opening (so a page can tip the rocker alone).
+let layer = switchOnly ? ProcessInfo.processInfo.environment["SWITCH_LAYER"] ?? "all" : "all"
+let drawBezel = ["all", "bezel", "frame"].contains(layer), drawRocker = !["bezel", "frame"].contains(layer)
+/// "frame": the bezel with its opening left clear, for a page to put its own rocker behind.
+let clearOpening = layer == "frame"
+/// The crest's reflection, the sheen below it and the rim: left out of face textures (see render()).
+let bakeReflections = layer != "faces"
 
 
 func newCanvas() -> CGContext {
@@ -121,14 +140,19 @@ func render() -> CGImage {
     let bezel = rr(b, 44)
     // The well: a shallow recess in the porcelain that the bezel sits in.
     if !switchOnly { well(x, rr(b.insetBy(dx: -28, dy: -28), 72)) }
-    // On its own the shadows fall on nothing, so they aren't clipped to the tile.
-    clip(x, switchOnly ? CGPath(rect: CGRect(x: 0, y: 0, width: S, height: S), transform: nil) : tile) {
+    // On its own the switch has no shadow or spill of light: they'd show as a smudge on a page.
+    if !switchOnly { clip(x, tile) {
         // The rocker's light spills onto the porcelain around the bezel.
         x.saveGState(); x.setShadow(offset: CGSize(width: 0, height: 10), blur: 90, color: col.copy(alpha: 0.18)!); fill(x, bezel, c(0x101012)); x.restoreGState()
         // Strong shadows.
         // The bezel's shadows: a long soft one below and a tight contact shadow.
         x.saveGState(); x.setShadow(offset: CGSize(width: 0, height: 26), blur: 34, color: th(c(0x1a1208, 0.5), c(0, 0.75))); fill(x, bezel, c(0x101012)); x.restoreGState()
-        x.saveGState(); x.setShadow(offset: CGSize(width: 0, height: 4), blur: 5, color: c(0, 0.6)); fill(x, bezel, c(0x101012)); x.restoreGState() }
+        x.saveGState(); x.setShadow(offset: CGSize(width: 0, height: 4), blur: 5, color: c(0, 0.6)); fill(x, bezel, c(0x101012)); x.restoreGState() } }
+    let o = b.insetBy(dx: 30, dy: 30)
+    let opening = rr(o, 20)
+    // The lamp's colour where it lights the bezel's lip: dimmed right down with the lamp off.
+    let lip = lampOff ? crimson(0.3, 0.35) : col.copy(alpha: 0.65)!
+    if drawBezel {
     // The bezel: matte black, lit from above, with a fine bevel.
     clip(x, bezel) {
         lin(x, [c(0x3a3a40), c(0x18181b), c(0x0a0a0b)], [0, 0.5, 1], CGPoint(x: 0, y: b.minY), CGPoint(x: 0, y: b.maxY))
@@ -137,16 +161,17 @@ func render() -> CGImage {
     ring(x, rr(b.insetBy(dx: 1.5, dy: 1.5), 42.5), width: 3) {
         lin(x, [c(0xffffff, 0.55), c(0xffffff, 0), c(0xffffff, 0)], [0, 0.4, 1], CGPoint(x: 0, y: b.minY), CGPoint(x: 0, y: b.maxY)) }
     // The opening.
-    let o = b.insetBy(dx: 30, dy: 30)
-    let opening = rr(o, 20)
-    fill(x, opening, c(0x0a0a0b))
+    if clearOpening { x.saveGState(); x.addPath(opening); x.setBlendMode(.clear); x.fillPath(); x.restoreGState() }
+    else { fill(x, opening, c(0x0a0a0b)) }
     // Clip notches in the bezel, top and bottom, like a panel-mount switch.
     for (nx, ny) in [(b.minX + 96, b.minY), (b.maxX - 96, b.minY), (b.minX + 96, b.maxY), (b.maxX - 96, b.maxY)] {
         let notch = rr(CGRect(x: nx - 26, y: ny - (ny == b.minY ? 4 : 10), width: 52, height: 14), 4)
         clip(x, bezel) { fill(x, notch, c(0x0a0a0b)); innerShadow(x, notch, dy: 2, blur: 2, c(0, 0.8)) } }
     // The bezel's inner lip: dark at the top, catching the rocker's red light toward the bottom.
     ring(x, rr(o.insetBy(dx: -3, dy: -3), 23), width: 6) {
-        lin(x, [c(0x000000, 0.7), crimson(0.3, 0.6), col.copy(alpha: 0.65)!], [0, 0.4, 1], CGPoint(x: 0, y: o.minY), CGPoint(x: 0, y: o.maxY)) }
+        lin(x, [c(0x000000, 0.7), crimson(0.3, lampOff ? 0.3 : 0.6), lip], [0, 0.4, 1], CGPoint(x: 0, y: o.minY), CGPoint(x: 0, y: o.maxY)) }
+    }
+    if drawRocker {
 
     // The rocker: two faces meeting at a ridge. "I" (top) is pressed in, so its face is short and
     // tilts back into the bezel; the "O" face stands proud toward us.
@@ -155,8 +180,17 @@ func render() -> CGImage {
     let ridge = r.minY + r.height * 0.36
     let top = CGRect(x: r.minX, y: r.minY, width: r.width, height: ridge - r.minY)
     let low = CGRect(x: r.minX, y: ridge, width: r.width, height: r.maxY - ridge)
-    // Light through the plastic, onto the bezel's opening.
-    x.saveGState(); x.setShadow(offset: .zero, blur: 30, color: col.copy(alpha: 0.7)!); fill(x, rk, col); x.restoreGState()
+    // Light through the plastic, onto the bezel's opening (none with the lamp off).
+    x.saveGState(); x.addPath(opening); x.clip()
+    if !lampOff && layer != "faces" { x.setShadow(offset: .zero, blur: 30, color: col.copy(alpha: 0.7)!) }
+    fill(x, rk, col); x.restoreGState()
+    if layer == "spill" {
+        x.saveGState(); x.addPath(rk); x.setBlendMode(.clear); x.fillPath(); x.restoreGState()
+        return x.makeImage()! }
+    // "O" pressed: the same rocker turned the other way, drawn mirrored top to bottom. The markings
+    // are drawn after, the right way up.
+    x.saveGState()
+    if switchOff { x.translateBy(x: 0, y: 2 * r.midY); x.scaleBy(x: 1, y: -1) }
     clip(x, rk) {
         // Pressed face: deeper red, darkest at the top where it goes down under the bezel.
         lin(x, [crimson(0.32), crimson(0.55), crimson(0.8), crimson(0.95)], [0, 0.28, 0.72, 1], CGPoint(x: 0, y: r.minY), CGPoint(x: 0, y: ridge))
@@ -179,33 +213,55 @@ func render() -> CGImage {
         // The sides curve away, deeper red.
         lin(x, [crimson(0.4, 0.6), crimson(0.4, 0), crimson(0.4, 0), crimson(0.4, 0.65)], [0, 0.09, 0.91, 1], CGPoint(x: r.minX, y: 0), CGPoint(x: r.maxX, y: 0))
         // The ridge: the pressed face's lower edge, a dark step, then the crest of the raised face
-        // catching a bright reflection.
+        // catching a bright reflection. Face textures leave out these reflections, which depend on
+        // the angle: the page draws them over the faces so they turn with the rocker.
+        if bakeReflections {
         lin(x, [c(0, 0), c(0, 0.35), c(0xffffff, 0.95), c(0xffffff, 0.3), c(0xffffff, 0)], [0, 0.3, 0.45, 0.65, 1],
             CGPoint(x: 0, y: ridge - 10), CGPoint(x: 0, y: ridge + 18))
         // Gloss on the raised face: a broad soft sheen below the crest...
         x.saveGState(); x.clip(to: CGRect(x: r.minX, y: ridge + 16, width: r.width, height: r.height))
         lin(x, [c(0xffffff, 0.3), c(0xffffff, 0.07), c(0xffffff, 0)], [0, 0.45, 1], CGPoint(x: 0, y: ridge + 16), CGPoint(x: 0, y: ridge + 150))
-        x.restoreGState()
+        x.restoreGState() }
         // ...and a soft reflection of the light on the pressed face.
         x.saveGState(); x.clip(to: top)
         rad(x, [c(0xffffff, 0.26), c(0xffffff, 0.1), c(0xffffff, 0)], [0, 0.55, 1],
             CGPoint(x: r.midX, y: r.minY + top.height * 0.3), r.width * 0.46, sy: 0.32)
         x.restoreGState()
         // The pressed face sits down in the bezel: a deep shadow from the bezel's top lip.
-        innerShadow(x, rk, dy: 18, blur: 20, c(0, 0.75)) }
+        innerShadow(x, rk, dy: 18, blur: 20, c(0, 0.75))
+        // The lamp off: the plastic only shows what light falls on it from outside.
+        if lampOff { fill(x, rk, c(0x1c0208, 0.5)) } }
     // A clear-coat rim all round, brighter where the raised face meets the light.
-    ring(x, rr(r.insetBy(dx: 1, dy: 1), 13), width: 2) {
-        lin(x, [c(0xffffff, 0.15), c(0xffffff, 0.15), led(0, 0.6), c(0xffffff, 0.3)], [0, 0.34, 0.45, 1], CGPoint(x: 0, y: r.minY), CGPoint(x: 0, y: r.maxY)) }
+    if bakeReflections { ring(x, rr(r.insetBy(dx: 1, dy: 1), 13), width: 2) {
+        lin(x, [c(0xffffff, 0.15), c(0xffffff, 0.15), lampOff ? c(0xffffff, 0.3) : led(0, 0.6), c(0xffffff, 0.3)], [0, 0.34, 0.45, 1], CGPoint(x: 0, y: r.minY), CGPoint(x: 0, y: r.maxY)) } }
+    x.restoreGState()
 
     // The markings, lit from behind: "I" on the pressed face, "O" on the raised one.
+    // With the lamp off they're plain paint: no glow.
     func glowFill(_ p: CGPath, evenOdd: Bool = false, dim: CGFloat = 1) {
-        x.saveGState(); x.setShadow(offset: .zero, blur: 18, color: led(0, 0.95 * dim))
-        x.addPath(p); x.setFillColor(c(0xf6f4ef, dim)); evenOdd ? x.fillPath(using: .evenOdd) : x.fillPath(); x.restoreGState() }
+        x.saveGState()
+        if !lampOff { x.setShadow(offset: .zero, blur: 18, color: led(0, 0.95 * dim)) }
+        x.addPath(p); x.setFillColor(c(0xf6f4ef, lampOff ? 0.62 * dim : dim)); evenOdd ? x.fillPath(using: .evenOdd) : x.fillPath(); x.restoreGState() }
     let iH = top.height - 74
-    glowFill(rr(CGRect(x: r.midX - 9, y: r.minY + 40, width: 18, height: iH), 9), dim: 0.92)
-    let oc = CGPoint(x: r.midX, y: low.minY + low.height * 0.55)
-    let oRing = CGMutablePath(); oRing.addPath(circle(50, oc.x, oc.y)); oRing.addPath(circle(33, oc.x, oc.y))
-    glowFill(oRing, evenOdd: true)
+    if switchOff {
+        // The same markings as with "I" in, turned with the rocker: each sits at the same true distance
+        // from the ridge, so a page can tip one face to the other without anything moving on it.
+        // "I" stands full length on the raised upper face; "O" is pressed in, so it's foreshortened.
+        let k = (ridge - r.minY) / (r.maxY - ridge)       // a pressed face's height over a raised one's
+        let ridgeOff = r.maxY - (ridge - r.minY)          // where the ridge is with "O" in
+        let iFar = (ridge - r.minY - 40) / k, iNear = (ridge - r.minY - 40 - iH) / k
+        glowFill(rr(CGRect(x: r.midX - 9, y: ridgeOff - iFar, width: 18, height: iFar - iNear), 9), dim: 0.92)
+        let oc = CGPoint(x: r.midX, y: ridgeOff + low.height * 0.55 * k)
+        let squash = CGAffineTransform(translationX: oc.x, y: oc.y).scaledBy(x: 1, y: k).translatedBy(x: -oc.x, y: -oc.y)
+        let oRing = CGMutablePath(); oRing.addPath(circle(50, oc.x, oc.y), transform: squash); oRing.addPath(circle(33, oc.x, oc.y), transform: squash)
+        glowFill(oRing, evenOdd: true)
+    } else {
+        glowFill(rr(CGRect(x: r.midX - 9, y: r.minY + 40, width: 18, height: iH), 9), dim: 0.92)
+        let oc = CGPoint(x: r.midX, y: low.minY + low.height * 0.55)
+        let oRing = CGMutablePath(); oRing.addPath(circle(50, oc.x, oc.y)); oRing.addPath(circle(33, oc.x, oc.y))
+        glowFill(oRing, evenOdd: true)
+    }
+    }
     if !switchOnly { tileEdge(x) }
     return x.makeImage()! }
 
@@ -220,11 +276,25 @@ func png(_ image: CGImage, size: Int) -> Data {
 
 let master = render()
 if switchOnly {
-    // Cropped to the bezel with room for its glow and the shadow below it (image rows run top down).
-    let crop = master.cropping(to: CGRect(x: 512 - 214 - 72, y: 250 - 64, width: 428 + 144, height: 524 + 64 + 112))!
-    let out = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("docs/icon-switch.png")
+    let outPath = ProcessInfo.processInfo.environment["OUT"] ?? "switch"
+    if layer == "faces" {
+        // Each face as drawn, from the rocker's edge to the ridge (image rows run top down). The page
+        // stretches each back to its true length and tips it in 3D, which foreshortens it to this again.
+        let r = CGRect(x: 336, y: 288, width: 352, height: 448)
+        let ridge = r.minY + r.height * (switchOff ? 0.64 : 0.36)
+        for (name, rect) in [("up", CGRect(x: r.minX, y: r.minY, width: r.width, height: ridge - r.minY)),
+                             ("down", CGRect(x: r.minX, y: ridge, width: r.width, height: r.maxY - ridge))] {
+            let url = URL(fileURLWithPath: "\(outPath)-\(name).png")
+            try NSBitmapImageRep(cgImage: master.cropping(to: rect.integral)!).representation(using: .png, properties: [:])!.write(to: url)
+            print("Wrote \(url.path)") }
+        exit(0)
+    }
+    // Cropped to the bezel (image rows run top down).
+    let crop = master.cropping(to: CGRect(x: 512 - 214, y: 250, width: 428, height: 524))!
+    let out = ProcessInfo.processInfo.environment["OUT"].map { URL(fileURLWithPath: $0) }
+        ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("docs/icon-switch.png")
     try NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:])!.write(to: out)
-    print("Wrote docs/icon-switch.png")
+    print("Wrote \(out.path)")
     exit(0)
 }
 let iconDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
