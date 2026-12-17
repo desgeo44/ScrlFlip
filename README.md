@@ -2,7 +2,7 @@
 
 <h1 align="center">ScrlFlip</h1>
 
-<p align="center">Flip macOS scrolling between trackpad and mouse from the menu bar.</p>
+<p align="center">The flip side of natural scrolling.</p>
 
 ---
 
