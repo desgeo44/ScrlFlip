@@ -233,6 +233,9 @@ struct AboutView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var dark: Bool { scheme == .dark }
+    @Environment(\.displayScale) private var displayScale
+    /// One device pixel: 0.5 pt on Retina, 1 pt on a 1x display (where 0.5 pt can blur away to nothing).
+    private var hairline: CGFloat { 1 / max(displayScale, 1) }
 
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
@@ -247,6 +250,7 @@ struct AboutView: View {
                     .frame(width: 112, height: 112)
                     .id(ObjectIdentifier(state.icon))
                     .transition(.opacity)
+                    // Measured from the window's top edge (the content runs under the clear title bar).
                     .padding(.top, 36)
                 Text("ScrlFlip")
                     .font(.system(size: 16, weight: .medium))
@@ -261,10 +265,10 @@ struct AboutView: View {
                     .foregroundColor(Ink.step(11, dark: dark))
                     .padding(.top, 12)
 
-                Spacer(minLength: 24)   // keeps the setting row on the window's bottom edge
                 Rectangle()
                     .fill(Ink.step(6, dark: dark))
-                    .frame(height: 0.5)
+                    .frame(height: hairline)
+                    .padding(.top, 24)
 
                 HStack {
                     Text("App icon")
@@ -276,7 +280,7 @@ struct AboutView: View {
                 .padding(.vertical, 16)
             }
             .padding(.horizontal, 24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, alignment: .top)
             // A press anywhere outside the menu closes it (the trigger's own button wins over this).
             .contentShape(Rectangle())
             .onTapGesture { state.closeMenu() }
@@ -290,9 +294,16 @@ struct AboutView: View {
                         : .scale(scale: 0.97, anchor: .bottomTrailing).combined(with: .opacity))
             }
         }
-        .frame(width: 320, height: 320)
+        .frame(width: AboutView.width)
+        .fixedSize(horizontal: false, vertical: true)   // as tall as its content, no more
+        // The background fills the whole window, title bar area included, so no strip of the window's
+        // own colour shows at the bottom.
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(dark ? Ink.step(2, dark: true) : Ink.step(1, dark: false))
+        .ignoresSafeArea()   // spacing is measured from the window's top edge, under the title bar
     }
+
+    static let width: CGFloat = 320
 }
 
 @MainActor
@@ -305,17 +316,18 @@ final class AboutWindowController {
         state.choice = IconSwitcher.shared.choice
         state.refreshIcon()
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 320),
+            let host = NSHostingView(rootView: AboutView(state: state))
+            // The window takes the content's own height.
+            let size = NSSize(width: AboutView.width, height: host.fittingSize.height)
+            // Keep that size: left to itself the hosting view would add the title bar's height again.
+            host.sizingOptions = []
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: AboutView(state: state))
-            // SwiftUI keeps the 320-point view below the title bar, so it grows the window by the
-            // bar's height once it's on screen, pushing it below centre. Size it for that up front.
-            let bar = w.frame.height - w.contentLayoutRect.height
-            w.setContentSize(NSSize(width: 320, height: 320 + bar))
+            w.contentView = host
             window = w
             // Escape closes the menu first, then the window.
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
@@ -324,10 +336,27 @@ final class AboutWindowController {
                 return nil
             }
         }
-        // Centred each time it opens from closed, so it never reopens where it was dragged or where a
-        // display that's gone left it. While it's open, it stays put.
-        if let window, !window.isVisible { window.center() }
+        // Placed on every open that isn't already showing, not once when it's made, so it never reopens
+        // where it was dragged or where a display that's gone left it. While it's open, it stays put.
+        if let window, !window.isVisible { window.centreOnPointerScreen() }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+extension NSWindow {
+    /// Centres the window on the screen the pointer is on, a little above the middle as macOS places
+    /// new windows, and keeps it inside that screen's visible area.
+    func centreOnPointerScreen() {
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+                ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        let area = screen.visibleFrame
+        let size = frame.size
+        var origin = NSPoint(x: area.midX - size.width / 2,
+                             y: area.midY - size.height / 2 + area.height / 12)
+        origin.x = min(max(origin.x, area.minX), area.maxX - size.width)
+        origin.y = min(max(origin.y, area.minY), area.maxY - size.height)
+        setFrameOrigin(NSPoint(x: origin.x.rounded(), y: origin.y.rounded()))
     }
 }
