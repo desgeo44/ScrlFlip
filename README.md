@@ -17,6 +17,7 @@ On a trackpad you want natural scrolling, where content follows your fingers. Wi
 - The change applies immediately, with no logging out, and System Settings shows the same value.
 - **⌃⌥⌘S** switches between the two from any app, with a sound. The menu shows the shortcut under Scroll for. With VoiceOver on, see [Accessibility](#accessibility).
 - **Flip automatically** picks Mouse when a mouse is connected and Trackpad when it's removed, with a sound. It's off until you turn it on in the menu, needs no permissions, and you can still switch by hand in between.
+- **Both at once** keeps natural scrolling on for the trackpad and reverses a mouse's scroll wheel, so each scrolls its own way at the same time. While it's on, Scroll for and Flip automatically are dimmed and the shortcut does nothing. It's off until you turn it on, and it's the only setting that needs a permission: Accessibility access, which it asks for the first time, because ScrlFlip reverses the wheel's scrolling itself. It doesn't reverse a Magic Mouse, which scrolls like a trackpad.
 - The menu bar icon shows the current mode: a hand on a trackpad, or a mouse. It also follows changes you make in System Settings.
 - Starts at login. You can turn that off in the menu.
 - A light and a dark app icon. Choose one in About ScrlFlip, or let it follow your Mac's appearance.
@@ -31,7 +32,7 @@ ScrlFlip is built to work with VoiceOver, the keyboard and your Mac's accessibil
 **VoiceOver in the menu**
 - Each row says its setting after its name: "Scroll for, Mouse", "Launch at login, On", "Flip automatically, Off".
 - A change is announced as soon as you make it, without moving away from the row.
-- Launch at login and Flip automatically are read as toggles (macOS 14 and later; buttons on macOS 13).
+- Launch at login, Flip automatically and Both at once are read as toggles (macOS 14 and later; buttons on macOS 13).
 - The menu bar icon says the current mode, for example "Mouse scrolling".
 - In About ScrlFlip, the icon choice reads as "App icon, Automatic, pop up button". Press VO-Space to open it.
 

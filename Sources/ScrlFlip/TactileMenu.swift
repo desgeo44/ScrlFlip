@@ -545,7 +545,8 @@ final class TactileMenu {
     private func segment(at screenPoint: NSPoint) -> (item: TactileMenuItem, index: Int)? {
         let p = panel.convertPoint(fromScreen: screenPoint)
         let local = NSPoint(x: p.x - Self.shadowRoom, y: panel.frame.height - p.y - Self.shadowRoom)
-        for item in state.entries.compactMap(\.item) {
+        // A dimmed segmented row doesn't react to the pointer at all: no hover, no press.
+        for item in state.entries.compactMap(\.item) where item.enabled {
             guard let count = item.segments?.count else { continue }
             for i in 0..<count where state.segmentFrames[segmentKey(item.id, i)]?.contains(local) == true {
                 return (item, i)

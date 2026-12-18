@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let log = Logger(subsystem: "app.scrlflip.ScrlFlip", category: "app")
     private var hotKey: HotKey?
     private var mouseWatcher: MouseWatcher?
+    private let reverser = WheelReverser()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Fixed width, so the menu bar doesn't shift when the wider trackpad icon swaps in.
@@ -41,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKey = HotKey(keyCode: key.keyCode, modifiers: key.modifiers) { [weak self] in self?.switchWithShortcut() }
         if hotKey == nil { log.error("\(key.symbols, privacy: .public) is taken by another app") }
         mouseWatcher = MouseWatcher { [weak self] connected in self?.mouseChanged(connected) }
-        if automatic { followMouse() }
+        if bothAtOnce { startBoth(); refresh() } else if automatic { followMouse() }
     }
 
     /// Reads the real setting and shows it in the menu bar: a hand on a trackpad, or a mouse.
@@ -49,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// automatically), so it's noticed. Switches you make stay instant. A fade isn't movement, so it
     /// stays with Reduce Motion on.
     private func refresh(crossfade: Bool = false) {
+        checkBoth()
         mode = ScrollMode.current
         guard let button = statusItem?.button else { return }
         if crossfade {
@@ -60,8 +62,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.layer?.add(fade, forKey: "modeChange")
         }
         button.image = MenuBarIcon.image(mode, slotWidth: statusItem?.length ?? 28)
-        button.setAccessibilityValue("\(mode.label) scrolling")
-        button.toolTip = "Scrolling for \(mode.label.lowercased())" + (hotKey != nil ? " (\(HotKey.switchMode.symbols) to switch)" : "")
+        if bothAtOnce {
+            button.setAccessibilityValue("Trackpad and mouse scrolling")
+            button.toolTip = "Scrolling for trackpad and mouse at once"
+        } else {
+            button.setAccessibilityValue("\(mode.label) scrolling")
+            button.toolTip = "Scrolling for \(mode.label.lowercased())" + (hotKey != nil ? " (\(HotKey.switchMode.symbols) to switch)" : "")
+        }
     }
 
     private func setMode(_ new: ScrollMode, crossfade: Bool = false) {
@@ -71,7 +78,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// ⌃⌥⌘S flips the mode from anywhere, with the same sound and tick as picking it in the menu.
     private func switchWithShortcut() {
-        guard ScrollDirection.available else { NSSound.beep(); return }
+        // While Both at once is on there's nothing to switch.
+        guard ScrollDirection.available, !bothAtOnce else { NSSound.beep(); return }
         let new: ScrollMode = ScrollMode.current == .trackpad ? .mouse : .trackpad
         UISound.play(.tabSwitch)
         Haptics.tick(.generic)
@@ -83,6 +91,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let announcer = Announcer()
 
     private func announce(_ text: String) { announcer.say(text) }
+
+    // MARK: Both at once
+
+    /// Off at first. When on, natural scrolling stays on for the trackpad and ScrlFlip reverses the
+    /// scroll wheel itself, so there's nothing left to switch: the Scroll for choice and Flip
+    /// automatically dim, and the shortcut does nothing. Needs the Accessibility permission. As in
+    /// Ledge's menu, switching it on without access asks for it, and the switch shows as on once
+    /// access is granted.
+    private var wantsBoth: Bool {
+        get { UserDefaults.standard.bool(forKey: "bothAtOnce") }
+        set { UserDefaults.standard.set(newValue, forKey: "bothAtOnce") }
+    }
+    /// Whether it's actually on: wanted, and allowed.
+    private var bothAtOnce: Bool { wantsBoth && WheelReverser.hasAccess }
+    /// The Scroll for choice to go back to when Both at once is turned off.
+    private var modeBeforeBoth: ScrollMode {
+        get { ScrollMode(rawValue: UserDefaults.standard.integer(forKey: "modeBeforeBoth")) ?? .trackpad }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "modeBeforeBoth") }
+    }
+
+    private func toggleBoth() {
+        if bothAtOnce {
+            wantsBoth = false
+            reverser.stop()
+            // Back to switching: Flip automatically takes over if it's on, otherwise the earlier pick.
+            if automatic { followMouse() } else { setMode(modeBeforeBoth) }
+            refresh()
+            return
+        }
+        modeBeforeBoth = ScrollMode.current
+        wantsBoth = true
+        if WheelReverser.hasAccess {
+            startBoth()
+            refresh()   // the icon, and the Scroll for pill behind the dimming, show Trackpad at once
+        } else {
+            WheelReverser.requestAccess()
+        }
+    }
+
+    /// Natural scrolling on for the trackpad, and the wheel reversed.
+    private func startBoth() {
+        guard reverser.start() else { return }
+        if !ScrollDirection.natural { ScrollDirection.set(natural: true) }
+    }
+
+    /// Keeps Both at once true to the moment, each time the app looks (on switching apps, leaving
+    /// System Settings included, and when the menu opens): it starts once access is granted, and if
+    /// access is taken away it turns off and the Scroll for choice comes back.
+    private func checkBoth() {
+        guard wantsBoth else { return }
+        if WheelReverser.hasAccess {
+            if !reverser.isRunning { startBoth() }
+            else if !ScrollDirection.natural { ScrollDirection.set(natural: true) }
+        } else if reverser.isRunning {
+            wantsBoth = false
+            reverser.stop()
+            ScrollDirection.set(natural: modeBeforeBoth.natural)
+        }
+    }
 
     // MARK: Automatic switching
 
@@ -101,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A mouse came or went: switch, with the same sound as the shortcut so you hear it happen, and
     /// tell VoiceOver why.
     private func mouseChanged(_ connected: Bool) {
-        guard automatic else { return }
+        guard automatic, !bothAtOnce else { return }
         followMouse(connected, sound: true)
     }
 
@@ -141,7 +208,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func entries() -> [TactileMenuEntry] {
-        [
+        let switching = ScrollDirection.available && !bothAtOnce
+        return [
             .item(TactileMenuItem(title: "Scroll for",
                                   subtitle: ScrollDirection.available
                                       ? (hotKey != nil ? HotKey.switchMode.symbols : nil)
@@ -151,10 +219,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                   segments: ScrollMode.allCases.map(\.label),
                                   selectedSegment: mode.rawValue,
                                   onSegment: { [weak self] in self?.setMode(ScrollMode(rawValue: $0) ?? .trackpad) },
-                                  enabled: ScrollDirection.available)),
+                                  enabled: switching)),
             .item(TactileMenuItem(title: "Flip automatically",
-                                  toggle: automatic, enabled: ScrollDirection.available,
+                                  toggle: automatic, enabled: switching,
                                   action: { [weak self] in self?.toggleAutomatic() })),
+            .item(TactileMenuItem(title: "Both at once",
+                                  subtitle: WheelReverser.hasAccess ? nil : "Needs Accessibility access",
+                                  toggle: bothAtOnce, enabled: ScrollDirection.available,
+                                  action: { [weak self] in self?.toggleBoth() })),
             .divider(),
             .item(TactileMenuItem(title: "Launch at login", toggle: launchesAtLogin,
                                   action: { [weak self] in self?.toggleLaunchAtLogin() })),
