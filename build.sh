@@ -90,7 +90,7 @@ fi
 
 # A release: the disk image. It opens as a small window, like the About window: the app on the left,
 # Applications on the right, a chevron between them and "Drag ScrlFlip onto Applications" under them,
-# on the About window's light colours (Finder can't switch a disk image's background with the system's
+# over a faint isometric grid on a light ground (Finder can't switch a disk image's background with the system's
 # appearance, and draws the icons' names in black, so it's always light). Finder lays the window out (the first run asks to let this Terminal control Finder). It isn't notarized (that
 # needs a paid Apple Developer account), so macOS asks people to allow it in Privacy & Security the
 # first time; the website's install guide walks through that.
@@ -115,6 +115,8 @@ if [ $DMG = 1 ]; then
 tell application "Finder"
     tell disk "ScrlFlip"
         open
+        -- Finder ignores the window's size if it's set before the window has finished opening.
+        delay 1
         set current view of container window to icon view
         set toolbar visible of container window to false
         set statusbar visible of container window to false
@@ -126,9 +128,11 @@ tell application "Finder"
         set background picture of opts to file ".background:background.tiff"
         set position of item "ScrlFlip.app" of container window to {150, 136}
         set position of item "Applications" of container window to {410, 136}
+        set bounds of container window to {200, 120, 760, 468}
         update without registering applications
         delay 1
         close
+        delay 1
     end tell
 end tell
 APPLESCRIPT
